@@ -40,34 +40,40 @@ Pushing (W, or the automatic push when you are slow) always gets you up and
 over, even from a standstill at the foot of the ramp.
 
 Trick keys work in any air: after an ollie, off a ramp, or popping off a rail.
-On the ground W, S, A and D only push, brake and turn, so tapping W to push
-never flips you. A trick key pressed while you crouch (Space held) waits and
-starts the moment you leave the ground.
+On the ground W, S, A and D only push, brake and turn. Tapping W to push while
+you roll over a ramp keeps pushing: a W that comes in a run of push taps never
+starts a kickflip, so you only flip when you mean to. A trick key pressed while
+you crouch (Space held) waits and starts the moment you leave the ground.
 
-Landing tricks is forgiving:
+The first trick of each jump is the easy one:
 
 - A flip that is at least half done when you touch down finishes on its own and
   counts. In a short air a flip also plays a little faster so it fits. Pressed
   so late that it could not get halfway, the key is just ignored (the screen
-  says "too late"), so a late press never makes you fall.
-- A second flip key pressed while one is still turning is done right after it,
-  if there is air left for it. For example W then S on a big ollie is a
-  kickflip and then a heelflip.
+  says, for example, "kickflip: too late"), so a late first trick never makes
+  you fall.
 - A tap of Q or E turns you a clean 180 and stops there. Tap twice (or hold)
   for a 360. If there isn't enough air left, you settle on the nearest half
-  turn instead. Holding Q or E all the way to the ground is the main way left to
-  fall: land sideways and you bail.
-- F (backflip) fits itself to the air too, as long as you press it early in an
-  ollie. Even a quick tap ollie on flat ground has room for one.
+  turn instead. Holding Q or E all the way to the ground and landing sideways
+  still makes you fall.
+- F (backflip) fits itself to the air too, as long as you press it early. Even
+  a quick tap ollie on flat ground has room for one.
 
-While you are in the air, the trick you are doing shows above the skater with a
-ring that fills up. It turns green with a tick once landing would be clean. If
-you do fall, the "Bail!" note says why, for example "landed mid-spin".
+Every trick after the first in the same jump is a gamble: it must really finish
+before you land, or you bail, and it pays half its points. A higher ollie gives
+you room. For example, a full crouch ollie on flat ground has room for a
+kickflip and then a heelflip; a quick tap ollie does not, and the heelflip
+bails. A second flip key pressed while the first is turning waits for it, and
+pressing the same key again is ignored. Rolling off a ramp without an ollie,
+you get one flip.
 
-Land on a rail to grind it. Tricks done back to back without falling build a
-combo: their points are multiplied by how many there were, up to ×3. Any air of
-about half a second or more scores a little on its own, so rolling off a kicker
-counts.
+While you are in the air, each trick shows above the skater with a ring that
+fills up. It turns green with a tick once landing would be clean. If you do
+fall, the "Bail!" note says why, for example "heelflip not finished".
+
+Land on a rail to grind it. Any air of about half a second or more scores a
+little on its own, so rolling off a kicker counts. The big jump at the end of
+the pipe, with its automatic backflip, pays the most: +847 with no keys.
 
 Leave the keys alone and the skater pushes along by themselves, round and
 round, so the game plays itself.

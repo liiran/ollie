@@ -17,12 +17,17 @@ export const TRICKS = {
   shove: { name: '360 Shove-it', dur: 0.48, pts: 120 },
   tre: { name: 'Tre Flip', dur: 0.52, pts: 250 },
 };
-const BACKFLIP = { name: 'Backflip', pts: 750 };
-// Landing rules. Touch down with a flip at least FLIP_OK done (or a backflip BACK_OK done) and it
-// finishes on its own and counts; a spin within SPIN_OK radians of a half turn snaps to it.
+const BACKFLIP = { name: 'Backflip', pts: 450 };
+const BIG_BACKFLIP = { name: 'Backflip', pts: 750 }; // the big jump's automatic one
+// Landing rules. The first trick of an air is the safe one: touch down with it at least FLIP_OK
+// done (a backflip BACK_OK) and it finishes on its own and counts; a spin within SPIN_OK radians
+// of a half turn snaps to it. Every trick after that in the same air must really finish:
+// EXTRA_OK done (a spin within SPIN_EXTRA of a half turn), or you bail. Extras pay half.
 export const FLIP_OK = 0.5;
 export const BACK_OK = 0.7;
 export const SPIN_OK = 1.35;
+export const EXTRA_OK = 0.85;
+export const SPIN_EXTRA = 0.47;
 // A flip plays up to this much faster when the air is short, and a key is ignored (not a fall)
 // when even then it couldn't get to FLIP_OK / BACK_OK before touchdown.
 const FLIP_FAST = 0.6;
@@ -49,15 +54,17 @@ function spinTrick(halves) {
   return { name: `${n * 180}`, pts: n * 150 + (n >= 2 ? n * 50 : 0) };
 }
 
-// What an air pays. Tricks: their points times how many there were (at most ×3, so one long
-// air can't outweigh everything), plus a little for the air time. No tricks: an air of 0.45 s
-// or more pays for its air time alone, so rolling off a kicker counts.
+// What an air pays. Tricks: their points (an extra trick in the same air pays half, see `paid`),
+// plus a little for the air time. No tricks: an air of 0.45 s or more pays for its air time
+// alone, so rolling off a kicker counts.
 function airPay(list, t) {
-  if (list.length) {
-    const mult = Math.min(3, list.length);
-    return { pts: list.reduce((sum, x) => sum + x.pts, 0) * mult + Math.round(t * 40), mult };
-  }
-  return { pts: t >= 0.45 ? Math.round(t * 80) : 0, mult: 1 };
+  if (list.length) return list.reduce((sum, x) => sum + x.pts, 0) + Math.round(t * 40);
+  return t >= 0.45 ? Math.round(t * 80) : 0;
+}
+
+// A trick as it is paid: half points if it was an extra trick in its air.
+function paid(trick, extra) {
+  return extra ? { name: trick.name, pts: Math.round(trick.pts / 2) } : trick;
 }
 
 // Take d off the size of v, stopping at 0 (friction and brakes work both ways).
@@ -130,7 +137,11 @@ export class Game {
     this.spinDir = 0;
     this.spinFrom = 0;
     this.spinGoal = null;
+    this.spinStarted = false;
+    this.spinExtra = false;
     this.refusedT = -9;
+    this.refusedName = '';
+    this.pushTapT = -9;
     this.bailReason = '';
     this.tail = null; // the last bit of a flip finished at touchdown, played out on the ground
     this.spinOff = 0;
@@ -346,7 +357,7 @@ export class Game {
       this.v = Math.max(this.v, 10.5);
       this.hang = 0.5;
       this.air.big = true;
-      if (!this.flipping) this.flipping = { t: -0.15, dur: 1.15 };
+      if (!this.flipping) this.flipping = { t: -0.15, dur: 1.15, auto: true };
     }
     // off a ramp, the speed you had at its foot (the climb took the rest)
     this.takeoffV = Math.max(this.v, this.footV);
@@ -454,18 +465,18 @@ export class Game {
   // Would touching down right now be clean? If not, bailReason says why (for the bail pop-up).
   cleanCheck() {
     this.bailReason = '';
-    if (this.trick && this.trick.t / this.trick.dur < FLIP_OK) {
+    if (this.trick && this.trick.t / this.trick.dur < (this.trick.extra ? EXTRA_OK : FLIP_OK)) {
       this.bailReason = `${TRICKS[this.trick.type].name.toLowerCase()} not finished`;
       return false;
     }
     const halves = Math.round(this.spin / Math.PI);
-    if (Math.abs(this.spin - halves * Math.PI) > SPIN_OK) {
+    if (Math.abs(this.spin - halves * Math.PI) > (this.spinExtra ? SPIN_EXTRA : SPIN_OK)) {
       this.bailReason = 'landed mid-spin';
       return false;
     }
     if (this.flipping) {
       const p = this.flipping.t / this.flipping.dur;
-      if (p > 0.08 && p < BACK_OK) {
+      if (p > 0.08 && p < (this.flipping.extra ? EXTRA_OK : BACK_OK)) {
         this.bailReason = 'backflip not finished';
         return false;
       }
@@ -479,14 +490,14 @@ export class Game {
     const a = this.air;
     const list = a ? a.tricks : [];
     if (this.trick) {
-      list.push(TRICKS[this.trick.type]);
+      list.push(paid(TRICKS[this.trick.type], this.trick.extra));
       this.tail = { type: this.trick.type, p: clamp(this.trick.t / this.trick.dur, 0, 1), t: 0 };
     }
     this.trick = null;
     this.next = null;
     this.queued = null;
-    if (this.flipping && this.flipping.t / this.flipping.dur >= BACK_OK) {
-      list.push(BACKFLIP);
+    if (this.flipping && this.flipping.t / this.flipping.dur >= this.backNeed()) {
+      list.push(this.flipTrick());
       this.flipOff = this.flip - TAU;
     }
     this.flipping = null;
@@ -494,21 +505,23 @@ export class Game {
     const halves = Math.round(this.spin / Math.PI);
     this.spinOff = this.spin - halves * Math.PI;
     if (halves !== 0) {
-      list.push(spinTrick(halves));
+      list.push(paid(spinTrick(halves), this.spinExtra));
       if (halves % 2 !== 0) this.fakie = !this.fakie;
     }
     this.spin = 0;
     this.spinVel = 0;
     this.spinDir = 0;
     this.spinGoal = null;
+    this.spinStarted = false;
+    this.spinExtra = false;
     this.air = null;
     if (!a) return;
-    const { pts, mult } = airPay(list, a.t);
+    const pts = airPay(list, a.t);
     if (!pts) return;
     this.addScore(pts);
     if (list.length) {
       const names = list.map((x) => x.name).join(' + ');
-      this.hud.popup(names, `+${pts.toLocaleString()}${mult > 1 ? `  ×${mult}` : ''}`, a.big ? 'big' : '');
+      this.hud.popup(names, `+${pts.toLocaleString()}`, a.big ? 'big' : '');
     } else {
       this.hud.popup(a.big ? 'Big air' : 'Air', `+${pts}`);
     }
@@ -519,46 +532,72 @@ export class Game {
     if (!this.air || this.onGround) return 0;
     // tricks that would count if you landed now, including ones still finishing
     const list = this.air.tricks.slice();
-    if (this.trick && this.trick.t / this.trick.dur >= FLIP_OK) list.push(TRICKS[this.trick.type]);
-    if (this.flipping && this.flipping.t / this.flipping.dur >= BACK_OK) list.push(BACKFLIP);
+    if (this.trick && this.trick.t / this.trick.dur >= this.flipNeed()) list.push(paid(TRICKS[this.trick.type], this.trick.extra));
+    if (this.flipping && this.flipping.t / this.flipping.dur >= this.backNeed()) list.push(this.flipTrick());
     const halves = Math.round(this.spin / Math.PI);
-    if (halves !== 0 && Math.abs(this.spin - halves * Math.PI) <= SPIN_OK) list.push(spinTrick(halves));
-    return airPay(list, this.air.t).pts;
+    if (halves !== 0 && Math.abs(this.spin - halves * Math.PI) <= (this.spinExtra ? SPIN_EXTRA : SPIN_OK)) {
+      list.push(paid(spinTrick(halves), this.spinExtra));
+    }
+    return airPay(list, this.air.t);
+  }
+
+  // How far the flip / backflip going now must be at touchdown to count.
+  flipNeed() {
+    return this.trick && this.trick.extra ? EXTRA_OK : FLIP_OK;
+  }
+
+  backNeed() {
+    return this.flipping && this.flipping.extra ? EXTRA_OK : BACK_OK;
+  }
+
+  // The backflip going now, as it is paid.
+  flipTrick() {
+    return this.flipping.auto ? BIG_BACKFLIP : paid(BACKFLIP, this.flipping.extra);
   }
 
   // For the HUD's air strip, once a frame. charge: 0..1 while Space is held on the ground.
   // In the air, one chip per trick this air: p = how far towards landable (1 = done or safe),
-  // ok = it would land clean right now (the same rule as cleanCheck). A spin is never ok while
-  // Q/E is held, so it doesn't flash green every half turn. refused: a trick key was ignored in
-  // the last 0.8 s because there wasn't enough air left for it.
+  // ok = it would land clean right now (the same rule as cleanCheck), extra = a 2nd or later trick
+  // (it must really finish). A spin is never ok while Q/E is held, so it doesn't flash green every
+  // half turn. refused / refusedName: a key was ignored in the last 0.8 s for coming too late.
+  // waiting: a flip key heard while another flip turns; it starts when that one is done.
   airInfo() {
     const air = !!this.air && !this.onGround && this.bailT <= 0;
+    const refused = air && this.time - this.refusedT < 0.8;
     const info = {
       charge: this.onGround && this.bailT <= 0 ? this.charge : 0,
       air,
       canFlip: air,
       chips: [],
       pts: 0,
-      refused: air && this.time - this.refusedT < 0.8,
+      refused,
+      refusedName: refused ? this.refusedName : '',
+      waiting: air && this.next ? TRICKS[this.next].name : '',
       landable: air ? this.cleanCheck() : true,
     };
     if (!air) return info;
     for (const x of this.air.tricks) info.chips.push({ name: x.name, p: 1, ok: true });
     if (this.trick) {
       const p = this.trick.t / this.trick.dur;
-      info.chips.push({ name: TRICKS[this.trick.type].name, p: Math.min(1, p / FLIP_OK), ok: p >= FLIP_OK });
+      const need = this.flipNeed();
+      info.chips.push({ name: TRICKS[this.trick.type].name, p: Math.min(1, p / need), ok: p >= need, extra: !!this.trick.extra });
     }
     if (this.flipping && this.flipping.t > 0) {
       const p = this.flipping.t / this.flipping.dur;
-      info.chips.push({ name: BACKFLIP.name, p: Math.min(1, p / BACK_OK), ok: p >= BACK_OK });
+      const need = this.backNeed();
+      info.chips.push({ name: BACKFLIP.name, p: Math.min(1, p / need), ok: p >= need, extra: !!this.flipping.extra });
     }
     if (this.spinDir) {
       const a = Math.abs(this.spin);
-      // the half turn you are heading for
-      const halves = this.spinGoal !== null ? Math.abs(Math.round(this.spinGoal / Math.PI)) : Math.max(1, Math.ceil(a / Math.PI - 0.12));
+      // the half turn you are heading for (if a first-trick spin can't make the next one in the
+      // air left, it will settle on the nearest instead, so show that)
+      let halves = this.spinGoal !== null ? Math.abs(Math.round(this.spinGoal / Math.PI)) : Math.max(1, Math.ceil(a / Math.PI - 0.12));
+      if (this.spinGoal === null && !this.spinExtra && halves * Math.PI - a > 12 * Math.max(0, this.airLeft() - 0.03)) {
+        halves = Math.round(a / Math.PI);
+      }
       const off = Math.abs(this.spin - Math.round(this.spin / Math.PI) * Math.PI);
-      const ok = !this.spinHeld && Math.round(a / Math.PI) > 0 && off <= SPIN_OK;
-      if (halves > 0) info.chips.push({ name: spinTrick(halves).name, p: ok ? 1 : Math.min(1, a / (halves * Math.PI)), ok });
+      const ok = !this.spinHeld && Math.round(a / Math.PI) > 0 && off <= (this.spinExtra ? SPIN_EXTRA : SPIN_OK);
+      if (halves > 0) info.chips.push({ name: spinTrick(halves).name, p: ok ? 1 : Math.min(1, a / (halves * Math.PI)), ok, extra: !!this.spinExtra });
     }
     info.pts = this.airPoints();
     return info;
@@ -575,6 +614,8 @@ export class Game {
     this.spinVel = 0;
     this.spinDir = 0;
     this.spinGoal = null;
+    this.spinStarted = false;
+    this.spinExtra = false;
     this.next = null;
     this.queued = null;
     this.air = null;
@@ -610,30 +651,51 @@ export class Game {
     }
   }
 
-  // A flip key in the air (any air: an ollie, a ramp, off a rail). The flip fits the air you have:
-  // it plays up to FLIP_FAST of its time when the air is short. Too late even for that: ignored,
-  // and refusedT tells the HUD. While another flip turns, the key waits for it.
+  // A key was ignored for being too late (for the HUD's "too late").
+  refuse(name) {
+    this.refusedT = this.time;
+    this.refusedName = name;
+  }
+
+  // A flip key in the air (any air: an ollie, a ramp, off a rail). A flip fits the air you have:
+  // it plays up to FLIP_FAST of its time when the air is short. The first trick of an air is safe:
+  // too late even for that, the key is ignored. A later trick always starts, and must reach
+  // EXTRA_OK by touchdown or you bail (so a second flip wants a high ollie, pressed promptly).
+  // While another flip turns, a different flip key waits for it (the same key again is ignored, so
+  // a double tap is one flip). In an air you didn't ollie into (rolling off a ramp) you get one flip:
+  // tapping W to push over a ramp can never stack flips and make you fall.
   startFlip(type) {
     if (this.trick) {
-      if (!this.next) this.next = type;
+      if (!this.next && type !== this.trick.type) this.next = type;
       return;
     }
-    const left = this.airLeft();
     const full = TRICKS[type].dur;
+    if (this.air.n > 0 && !this.air.ollie) return;
+    const left = this.airLeft();
     const fast = full * FLIP_FAST;
-    if (left < fast * FLIP_OK) {
-      this.refusedT = this.time;
+    const dur = clamp(left * 0.95, fast, full);
+    if (this.air.n++ > 0) {
+      this.trick = { type, t: 0, dur, extra: true };
       return;
     }
-    this.trick = { type, t: 0, dur: clamp(left * 0.95, fast, full) };
+    if (left < fast * FLIP_OK) {
+      this.air.n--;
+      return this.refuse(TRICKS[type].name);
+    }
+    this.trick = { type, t: 0, dur };
   }
 
   startBackflip() {
     if (this.flipping) return;
+    if (this.air.n > 0 && !this.air.ollie) return;
     const left = this.airLeft();
-    if (left < BACK_MIN * BACK_OK) {
-      this.refusedT = this.time;
+    if (this.air.n++ > 0) {
+      this.flipping = { t: 0, dur: clamp(left * 0.97, BACK_MIN, 0.75), extra: true };
       return;
+    }
+    if (left < BACK_MIN * BACK_OK) {
+      this.air.n--;
+      return this.refuse(BACKFLIP.name);
     }
     this.flipping = { t: 0, dur: clamp(left * 0.97, BACK_MIN, 0.75) };
   }
@@ -642,23 +704,34 @@ export class Game {
     if (this.onGround) {
       this.spinVel = 0;
       // a flip key pressed while crouching for an ollie is done as soon as you're up
-      if (this.charge > 0) for (const ev of events) if (TRICKS[ev] || ev === 'flip') this.queued = ev;
+      if (this.charge > 0) {
+        for (const ev of events) if (TRICKS[ev] || ev === 'flip') this.queued = ev;
+      } else if (events.includes('kick')) {
+        this.pushTapT = this.time; // W pressed to push
+      }
       return;
     }
     if (!this.air) this.air = { t: 0, tricks: [], big: false };
     this.air.t += dt;
+    this.air.n = this.air.n || 0; // tricks started by keys in this air (the first is the safe one)
     if (this.queued) {
       events = [this.queued, ...events];
       this.queued = null;
     }
     for (const ev of events) {
+      // tapping W to push over a ramp: in an air you didn't ollie into, a W that is part of a run
+      // of push taps (one in the last second) is one more push, not a kickflip
+      if (ev === 'kick' && !this.air.ollie && this.time - this.pushTapT < 1) {
+        this.pushTapT = this.time;
+        continue;
+      }
       if (TRICKS[ev]) this.startFlip(ev);
       if (ev === 'flip') this.startBackflip();
     }
     if (this.trick) {
       this.trick.t += dt;
       if (this.trick.t >= this.trick.dur) {
-        this.air.tricks.push(TRICKS[this.trick.type]);
+        this.air.tricks.push(paid(TRICKS[this.trick.type], this.trick.extra));
         this.trick = null;
         if (this.next) {
           const n = this.next;
@@ -672,7 +745,7 @@ export class Game {
       const p = clamp(this.flipping.t / this.flipping.dur, 0, 1);
       this.flip = TAU * p * p * (3 - 2 * p);
       if (this.flipping.t >= this.flipping.dur) {
-        this.air.tricks.push(BACKFLIP);
+        this.air.tricks.push(this.flipTrick());
         this.flipping = null;
         this.flip = 0;
       }
@@ -689,6 +762,11 @@ export class Game {
       // a new press: from the half turn you are heading for, so each tap adds one more
       if (dir === this.spinDir && this.spinGoal !== null) this.spinFrom = Math.round(this.spinGoal / HALF);
       else if (dir !== this.spinDir) this.spinFrom = Math.round(this.spin / HALF);
+      // the spin's first press in this air: is it the air's first trick or an extra one?
+      if (!this.spinDir && !this.spinStarted) {
+        this.spinStarted = true;
+        this.spinExtra = this.air.n++ > 0;
+      }
       this.spinDir = dir;
       this.spinGoal = null;
       this.spinVel += (dir * SPIN_RATE - this.spinVel) * Math.min(1, dt * 10);
@@ -704,10 +782,11 @@ export class Game {
       goal = Math.max(goal, this.spinFrom * this.spinDir + 1);
       // not enough air left to get there even turning fast: settle on the nearest half turn
       // instead (a late tap is a little wiggle, not a fall)
+      // (only for a spin that is the air's first trick; an extra spin must make it or you bail)
       const reach = 12 * Math.max(0, this.airLeft() - 0.03);
-      if ((goal - k) * HALF > reach) {
+      if (!this.spinExtra && (goal - k) * HALF > reach) {
         goal = Math.ceil(k) > k && (Math.ceil(k) - k) * HALF <= reach ? Math.ceil(k) : Math.round(k);
-        this.refusedT = this.time;
+        if (goal <= this.spinFrom * this.spinDir) this.refuse('Spin');
       }
       this.spinGoal = goal * this.spinDir * HALF;
     }

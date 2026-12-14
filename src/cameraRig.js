@@ -4,8 +4,11 @@
 // The blend is driven by where you are on the road (close up for the pipe, then a pull back
 // out to the planet after the big jump). Scroll to choose your own zoom elsewhere.
 import * as THREE from 'three';
-import { R, TUBE_R, frameAt, makeFrame, surfacePoint, groundAt, makeGround, tube, tubeDepth, wrapS, bigKicker } from './track.js';
+import { R, TUBE_R, L, TAU, frameAt, makeFrame, surfacePoint, groundAt, makeGround, tube, tubeDepth, wrapS, bigKicker } from './track.js';
 import { clamp, smoothstep, lerp } from './rng.js';
+
+const CHASE_BACK = 5.6; // the close camera sits this far back along the road
+const SWAY = TAU / L; // the far camera's slow sway: one cycle a loop
 
 export function autoOrbit(s) {
   const toIn = wrapS(tube.s0 - s);
@@ -30,6 +33,7 @@ export class CameraRig {
     this.f2 = makeFrame();
     this.g = makeGround();
     this.air = 0;
+    this.gh = 0;
     this.oPos = new THREE.Vector3();
     this.oLook = new THREE.Vector3();
     this.cPos = new THREE.Vector3();
@@ -62,23 +66,30 @@ export class CameraRig {
     dom.addEventListener('dblclick', () => { this.dragAz = 0; this.dragEl = 0; });
   }
 
+  // A restart: no leftover air or ground height from where you were.
+  reset(s) {
+    this.air = 0;
+    this.gh = groundAt(s - CHASE_BACK, this.g).h;
+  }
+
   update(dt, game, planetQ) {
     const s = game.s;
-    // orbit, in world space
-    const az = 0.2 * Math.sin(s * 0.017) + this.dragAz;
-    const el = 1.0 + 0.06 * Math.sin(s * 0.011 + 1.0) + this.dragEl;
+    // orbit, in world space. The slow sway repeats once a loop, so it has no jump where s wraps.
+    const az = 0.2 * Math.sin(s * SWAY) + this.dragAz;
+    const el = 1.0 + 0.06 * Math.sin(s * SWAY + 1.0) + this.dragEl;
     const D = R * 3.3;
     this.oPos.set(D * Math.cos(el) * Math.sin(az), D * Math.sin(el), D * Math.cos(el) * Math.cos(az));
     this.oLook.set(0, R * 0.3, 0);
 
     // chase outside the pipe, in planet space
     const f = this.f;
-    const back = 5.6;
-    frameAt(s - back, f);
-    const gh = groundAt(s - back, this.g).h;
+    frameAt(s - CHASE_BACK, f);
+    // ground under the camera, smoothed: a kicker ends in a drop, which would jerk the view down
+    const gh = groundAt(s - CHASE_BACK, this.g).h;
+    this.gh += (gh - this.gh) * (1 - Math.exp(-dt * 6));
     this.air += (game.airHeight - this.air) * (1 - Math.exp(-dt * 3));
     const uEff = game.inTube ? TUBE_R * Math.sin(game.theta) : game.u;
-    surfacePoint(f, uEff * 0.45, gh * 0.5 + 2.3 + this.air * 0.5, this.cPos);
+    surfacePoint(f, uEff * 0.45, this.gh * 0.5 + 2.3 + this.air * 0.5, this.cPos);
     const ft = frameAt(s, this.f2);
     this.cLook.copy(game.pos).addScaledVector(game.up, 0.8).addScaledVector(ft.T, 2.4);
     this.cUp.copy(this.cPos).normalize();

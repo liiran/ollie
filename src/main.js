@@ -100,7 +100,7 @@ function resetTo(s) {
   game.reset(s);
   hud.reset();
   fx.clear();
-  rig.air = 0;
+  rig.reset(game.s);
   snap = true;
   forceVis = true;
 }

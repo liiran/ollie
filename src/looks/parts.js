@@ -178,20 +178,21 @@ export function shell({ len, t0 = 0, t1 = 1, r0, r1, color, bands = [], segs = 1
 }
 
 // A hand (or a glove) at the end of the forearm, a little longer than it is wide.
-export function hand({ len, r = 0.05, color, stretch = 1.2 }) {
-  return at(paint(new THREE.SphereGeometry(r, 10, 8).scale(1, stretch, 0.88), color), [0, -len / 2 - r * 0.25, 0]);
+export function hand({ len, r = 0.05, color, stretch = 1.2, segs = 10 }) {
+  return at(paint(new THREE.SphereGeometry(r, segs, Math.max(5, Math.round(segs * 0.8))).scale(1, stretch, 0.88), color), [0, -len / 2 - r * 0.25, 0]);
 }
 
 // ---------------------------------------------------------------- body
 
 // The upper body, in the torso frame. L is the pelvis-to-chest length (shoulders sit at L - drop).
 // bands: [{ y0, y1, color }] in torso-frame metres, for hems, stripes and two-tone tops.
-export function torso({ d, waist = 0.165, chest = 0.175, sx = 0.88, sz = 1.08, color, bands = [], segs = 14, top = 1 }) {
+// hips: radius at the hem (defaults to the waist); square: 0 round shoulders, 1 square ones
+export function torso({ d, waist = 0.165, chest = 0.175, sx = 0.88, sz = 1.08, color, bands = [], segs = 14, top = 1, hips, square = 0 }) {
   const s = d.chest / 0.48;
-  const w = waist, c = chest;
+  const w = waist, c = chest, hp = hips === undefined ? waist : hips;
   const prof = [
-    [0, -0.005], [0.8 * w, 0.03], [w, 0.08], [w, 0.18], [0.5 * (w + c), 0.27], [c, 0.35],
-    [0.98 * c, 0.41], [0.88 * c, 0.46], [0.66 * c * top, 0.505], [0.34 * c * top, 0.53], [0, 0.54],
+    [0, -0.005], [0.8 * hp, 0.03], [hp, 0.08], [w, 0.18], [0.5 * (w + c), 0.27], [c, 0.35],
+    [0.98 * c, 0.41], [(0.88 + 0.1 * square) * c, 0.46], [(0.66 + 0.2 * square) * c * top, 0.505], [0.34 * c * top, 0.53], [0, 0.54],
   ].map(([r, y]) => [r, y * s]);
   const colorAt = (y) => {
     for (const b of bands) if (y >= b.y0 && y <= b.y1) return b.color;
@@ -202,8 +203,8 @@ export function torso({ d, waist = 0.165, chest = 0.175, sx = 0.88, sz = 1.08, c
   return solid(banded(prof, colorAt, cuts), { segs, sx, sz });
 }
 
-export function pelvis({ r = 0.15, s = [0.95, 0.78, 1.22], color, y = -0.01 }) {
-  return at(paint(new THREE.SphereGeometry(r, 14, 10).scale(s[0], s[1], s[2]), color), [0, y, 0]);
+export function pelvis({ r = 0.15, s = [0.95, 0.78, 1.22], color, y = -0.01, segs = 14 }) {
+  return at(paint(new THREE.SphereGeometry(r, segs, Math.round(segs * 0.7)).scale(s[0], s[1], s[2]), color), [0, y, 0]);
 }
 
 // round shoulder caps where the arms meet the body (both sides)
@@ -221,13 +222,13 @@ export function neck({ d, r = 0.055, color }) {
 
 // sleeve: 'long' (top colour to the wrist), 'short' (a sleeve over a bare arm), 'none' (bare)
 export function arms({ d, sleeve = 'long', top, skin, cuff, upper = [0.062, 0.056], fore = [0.056, 0.05],
-  handR = 0.052, glove, wrist, sleeveLen = 0.55, sleeveR = [0.074, 0.07], sleeveBands = [], foreBands = [], elbowPad }) {
+  handR = 0.052, glove, wrist, sleeveLen = 0.55, sleeveR = [0.074, 0.07], sleeveBands = [], foreBands = [], elbowPad, segs = 10, upperMid, foreMid, handStretch = 1.2 }) {
   const A1 = d.A1, A2 = d.A2;
   const upperArm = [], foreArm = [];
   if (sleeve === 'long') {
-    upperArm.push(limb({ len: A1, r0: upper[0], r1: upper[1], color: top, bands: sleeveBands }));
+    upperArm.push(limb({ len: A1, r0: upper[0], r1: upper[1], color: top, bands: sleeveBands, segs, mid: upperMid }));
     const fb = cuff ? [{ t0: 0.8, t1: 2, color: cuff }, ...foreBands] : foreBands;
-    foreArm.push(limb({ len: A2, r0: fore[0], r1: fore[1], color: top, bands: fb }));
+    foreArm.push(limb({ len: A2, r0: fore[0], r1: fore[1], color: top, bands: fb, segs, mid: foreMid }));
   } else {
     upperArm.push(limb({ len: A1, r0: upper[0] * 0.84, r1: upper[1] * 0.84, color: skin }));
     if (sleeve === 'short') upperArm.push(shell({ len: A1, t0: 0, t1: sleeveLen, r0: sleeveR[0], r1: sleeveR[1], color: top, bands: sleeveBands }));
@@ -235,19 +236,19 @@ export function arms({ d, sleeve = 'long', top, skin, cuff, upper = [0.062, 0.05
     foreArm.push(limb({ len: A2, r0: fore[0] * 0.86, r1: fore[1] * 0.86, color: skin, bands: fb }));
   }
   if (elbowPad) upperArm.push(shell({ len: A1, t0: 0.82, t1: 1.12, r0: upper[1] * 1.22, r1: upper[1] * 1.22, color: elbowPad, flatStart: true }));
-  foreArm.push(hand({ len: A2, r: handR, color: glove || skin }));
+  foreArm.push(hand({ len: A2, r: handR, color: glove || skin, stretch: handStretch, segs }));
   return { upperArm, foreArm };
 }
 
 // pants: 'long' (to the ankle, cut flat over the shoe), 'shorts' (above the knee), 'capri'
 export function legs({ d, pants = 'long', cloth, skin, thigh = [0.088, 0.076], shin = [0.074, 0.068], cuff,
-  sock, sockBands = [], shortsLen = 0.72, shortsR = [0.1, 0.098], kneePad, kneePadR = 1.06, sockFrom = 0.5, bands = [] }) {
+  sock, sockBands = [], shortsLen = 0.72, shortsR = [0.1, 0.098], kneePad, kneePadR = 1.06, sockFrom = 0.5, bands = [], segs, thighMid, shinMid }) {
   const L1 = d.L1, L2 = d.L2;
   const thighG = [], shinG = [];
   if (pants === 'long') {
-    thighG.push(limb({ len: L1, r0: thigh[0], r1: thigh[1], color: cloth, bands }));
+    thighG.push(limb({ len: L1, r0: thigh[0], r1: thigh[1], color: cloth, bands, segs: segs || 10, mid: thighMid }));
     const sb = cuff ? [{ t0: 0.86, t1: 1.01, color: cuff }] : [];
-    shinG.push(shell({ len: L2, t0: 0, t1: 1.0, r0: shin[0], r1: shin[1], color: cloth, bands: sb, mid: (shin[0] + shin[1]) / 2 }));
+    shinG.push(shell({ len: L2, t0: 0, t1: 1.0, r0: shin[0], r1: shin[1], color: cloth, bands: sb, mid: shinMid || (shin[0] + shin[1]) / 2, segs: segs || 12 }));
   } else {
     const sk = 0.8;
     thighG.push(limb({ len: L1, r0: thigh[0] * sk, r1: thigh[1] * sk, color: skin }));
@@ -279,8 +280,8 @@ export function shoe({ upper, sole = '#f3efe6', toe, lace = '#f3efe6', stripe, c
 
 // ---------------------------------------------------------------- heads (head frame, face down -Z)
 
-export function face(out, R, { skin, eyes = 'dots', eye = '#1d1f24', brows, browTilt = 0.12, smile, blush, ears = true, nose = true }) {
-  out.push(paint(new THREE.SphereGeometry(R, 18, 14), skin));
+export function face(out, R, { skin, eyes = 'dots', eye = '#1d1f24', brows, browTilt = 0.12, smile, blush, ears = true, nose = true, segs = 18, shape = [1, 1, 1] }) {
+  out.push(paint(new THREE.SphereGeometry(R, segs, Math.round(segs * 0.78)).scale(shape[0], shape[1], shape[2]), skin));
   if (ears) for (const s of [1, -1]) out.push(ball(R * 0.2, [0.5, 1, 0.8], [s * R * 0.97, -R * 0.1, R * 0.04], skin));
   if (nose) out.push(ball(R * 0.15, [1, 0.9, 1], [0, -R * 0.28, -R * 0.98], skin));
   if (eyes === 'dots') {

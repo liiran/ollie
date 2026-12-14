@@ -20,11 +20,12 @@ const PIVOT_Y = 0.09;
 export function dimsOf(o = {}) {
   const d = {
     L1: 0.43, L2: 0.43, A1: 0.28, A2: 0.27, hipW: 0.1, shW: 0.21, shDrop: 0.07, chest: 0.48,
-    headR: 0.16, neckGap: 0.11, ...o,
+    headR: 0.16, neckGap: 0.11, stand: 1, lean: 0.1, ...o,
   };
   d.k = (d.L1 + d.L2) / 0.86;
   d.ka = (d.A1 + d.A2) / 0.55;
-  if (d.pelvisY === undefined) d.pelvisY = 0.212 + 0.758 * d.k;
+  // stand < 1 lowers the hips for more knee bend
+  if (d.pelvisY === undefined) d.pelvisY = 0.212 + 0.758 * d.k * d.stand;
   if (d.crouchDrop === undefined) d.crouchDrop = 0.31 * d.k;
   if (d.headOff === undefined) d.headOff = d.neckGap + d.headR;
   return d;
@@ -102,8 +103,9 @@ export class LookSkater {
 
     this.body = new THREE.Group();
     this.spinner.add(this.body);
-    const matte = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 });
-    const gloss = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3 });
+    const flatShading = !!look.flat; // faceted, low-poly shading
+    const matte = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, flatShading });
+    const gloss = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, flatShading });
     this.materials = { matte, gloss };
     const mesh = (geos, mat = matte) => {
       const m = new THREE.Mesh(Array.isArray(geos) ? P.merge(geos) : geos, mat);
@@ -172,7 +174,7 @@ export class LookSkater {
 
     const pelvis = j.pelvis.set(-0.03 - 0.04 * c, d.pelvisY - d.crouchDrop * c + bob - 0.06 * p.land - 0.08 * pushing * p.turn, -0.05 * p.turn);
     pelvis.addScaledVector(F, -0.05 * c);
-    const spine = j.spine.copy(UP).addScaledVector(F, 0.1 + 0.38 * c + 0.1 * p.air).normalize();
+    const spine = j.spine.copy(UP).addScaledVector(F, d.lean + 0.38 * c + 0.1 * p.air).normalize();
     const chest = j.chest.copy(pelvis).addScaledVector(spine, d.chest);
     const hipL = j.hipL.copy(pelvis).addScaledVector(Lf, d.hipW).addScaledVector(spine, -0.02);
     const hipR = j.hipR.copy(pelvis).addScaledVector(Lf, -d.hipW).addScaledVector(spine, -0.02);

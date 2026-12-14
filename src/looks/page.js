@@ -1,8 +1,11 @@
-// skaters.html: every look riding in place, one WebGL renderer drawing each card through a
+// skaters.html (8 body builds in today's outfit) and skaters-outfits.html (8 outfits): every look riding in place, one WebGL renderer drawing each card through a
 // scissor viewport. The ride is driven with the same pose numbers game.js sends the skater.
 import * as THREE from 'three';
 import { LookSkater } from './rig.js';
-import { LOOKS } from './index.js';
+import { LOOKS as OUTFITS } from './index.js';
+import { BUILDS } from './builds.js';
+
+const LOOKS = document.body.dataset.set === 'outfits' ? OUTFITS : BUILDS;
 
 const TAU = Math.PI * 2;
 const G = 20;            // game.js gravity

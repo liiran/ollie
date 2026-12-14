@@ -6,6 +6,8 @@ The road wraps round a small world three times, so each lap looks different: a
 meadow, then an autumn wood, then a concrete pipe that ends in a big ramp and a
 backflip back to the start.
 
+![One loop: tricks and a rail grind in the meadow, the autumn wood, the pipe and the big jump](docs/ride.webp)
+
 ## Run it
 
 ```

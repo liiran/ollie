@@ -1,5 +1,5 @@
 // Records one full loop of the game as a seamless video: 1280 x 720 PNG frames at 30 fps, then
-// (with FFMPEG set) an mp4, the README's GIF (docs/ride.gif) and an animated WebP.
+// (with FFMPEG set) an mp4, a GIF and the README's animated WebP (docs/ride.webp).
 //   node tools/record.mjs <outDir> [baseUrl]
 //   FFMPEG=path/to/ffmpeg    encode after capturing (without it you get the frames only)
 //   GIFSICLE=path/to/gifsicle  also squeeze the GIF with gifsicle --lossy (needed to stay under 10 MB)

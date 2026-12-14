@@ -284,7 +284,7 @@ export class Pigeons {
       g.t0 = 0;
       g.birds = g.pos.map((p) => ({
         i: i++, p, yaw: rnd() * Math.PI * 2, delay: rnd() * 0.25, peck: 0.8 + rnd() * 1.2, off: rnd() * 5,
-        fly: g.away.clone().addScaledVector(g.side, (rnd() - 0.5) * 1.2).normalize(), climb: 0.9 + rnd() * 0.5, speed: 4.5 + rnd() * 2,
+        fly: g.away.clone().addScaledVector(g.side, (rnd() - 0.5) * 0.5).normalize(), climb: 1.7 + rnd() * 0.5, speed: 4.5 + rnd() * 2,
       }));
     }
     this._m = new THREE.Matrix4();
@@ -304,7 +304,7 @@ export class Pigeons {
       const on = showing(g);
       let ds = g.s - s;
       ds -= Math.round(ds / L) * L;
-      if (g.state === 'sit' && on && Math.abs(ds) < 7) { g.state = 'fly'; g.t0 = t; }
+      if (g.state === 'sit' && on && Math.abs(ds) < 10) { g.state = 'fly'; g.t0 = t; }
       // settle back only once the flight is over (all are 40 m off) and nobody can see the spot
       else if (g.state === 'fly' && t - g.t0 > 8 && (!on || (Math.abs(ds) > 15 && hidden(g)))) g.state = 'sit';
       for (const b of g.birds) {
@@ -324,8 +324,9 @@ export class Pigeons {
           p.copy(b.p).addScaledVector(g.up, 0.07);
         } else {
           const dist = b.speed * tau + 0.6 * tau * tau;
-          const h = 6 * (1 - Math.exp(-tau / b.climb)) + 0.07;
-          const vy = (6 / b.climb) * Math.exp(-tau / b.climb);
+          // mostly sideways, away from the road: about 0.45 m up for every metre out at first
+          const h = 5 * (1 - Math.exp(-tau / b.climb)) + 0.07;
+          const vy = (5 / b.climb) * Math.exp(-tau / b.climb);
           fold = 1 - Math.min(1, tau / 0.3);
           z.copy(b.fly).multiplyScalar(b.speed + 1.2 * tau).addScaledVector(g.up, vy).normalize();
           x.crossVectors(g.up, z).normalize();
@@ -375,15 +376,16 @@ export function fallingLeaves(rnd, count = 10) {
       vec3 v = transformed * uSize;
       v.xy = vec2(cos(ang) * v.x - sin(ang) * v.y, sin(ang) * v.x + cos(ang) * v.y);
       v.yz = vec2(cos(ang * 0.7) * v.y - sin(ang * 0.7) * v.z, sin(ang * 0.7) * v.y + cos(ang * 0.7) * v.z);
-      // each leaf falls 6 m in 12 s, then starts again at the top (shrunk to nothing at the
+      // each leaf falls 3 m in 6 s, then starts again at the top (shrunk to nothing at the
       // wrap); the fall is wrapped per leaf so the drift never grows with the clock
-      float fall = fract(uTime / 12.0 + aLeaf.w);
+      float fall = fract(uTime / 6.0 + aLeaf.w);
       v *= smoothstep(0.0, 0.08, fall) * (1.0 - smoothstep(0.92, 1.0, fall));
       vec3 sw = vec3(sin(uTime * 1.3 + ph), 0.0, cos(uTime * 1.1 + ph * 1.7)) * 0.35;
       vec3 w = aLeaf.xyz + sw;
       vec3 rel = mod(w - uBox, 6.0) - 3.0;
-      rel += uUp * (3.0 - 6.0 * fall - dot(rel, uUp)); // across: wrapped in the box; up: the fall
+      rel += uUp * (1.5 - 3.0 * fall - dot(rel, uUp)); // across: wrapped in the box; up: a 3 m fall
       transformed = uBox + rel + v;`,
+    fragment: 'totalEmissiveRadiance += diffuseColor.rgb * 0.45;',
   });
   const mesh = new THREE.Mesh(mergeGeometries(parts, false), mat);
   mesh.frustumCulled = false;

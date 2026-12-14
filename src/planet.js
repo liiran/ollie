@@ -16,6 +16,7 @@ import { windy, spinner, fountainWater, ripples, windsock, Pigeons, fallingLeave
 
 export const K_SLOTS = 24;
 const DPHI = TAU / K_SLOTS;
+const T_NI = 16, T_NJ = 60; // terrain grid of one wedge: columns along phi, rows across
 
 const C = (hex) => new THREE.Color(hex);
 const THEMES = [
@@ -58,9 +59,14 @@ const ROCK = C('#8b8e92');
 const SAND = C('#e2cf9c');
 const SNOW = C('#f3f6f8');
 const WET = C('#c9b88a');
+// The shared ground at the lap borders: hill sizes between the laps', and a band (radians of phi)
+// from w0 (all shared) to w1 (all the lap's own).
+const SEAM = { hill: 2.6, bump: 0.42, o: 51.7, w0: 0.2, w1: 0.5 };
 const GROUT = C('#a39a8a');
 
 // How far from the road (beyond its edge) each prop must stay, in metres.
+// How much each kind of prop leans with the slope (0 upright, 1 flat on the ground).
+const TILT = { rock: 0.6, boulder: 0.4, pumpkin: 1, hayBale: 0.8, leafPile: 1, bush: 0.3 };
 const CLEAR = { roundTree: 2.4, birch: 2.0, pine: 2.4, bush: 1.0, flower: 0.4, rock: 1.0, boulder: 2.4, pumpkin: 0.8, hayBale: 1.4, leafPile: 0.6, barrel: 1.2, reed: 0.5 };
 
 const GRAFFITI = [
@@ -79,23 +85,38 @@ const _x = new THREE.Vector3();
 const _z = new THREE.Vector3();
 const _ref = new THREE.Vector3();
 const _c = new THREE.Color();
+const _c2 = new THREE.Color();
 const _wp = new THREE.Vector3();
 const _wd = new THREE.Vector3();
 const _wn = new THREE.Vector3();
 const _fa = new THREE.Vector3();
 const _fb = new THREE.Vector3();
 
-function placeMatrix(dir, h, yaw, scale, out) {
+// Matrix that stands a prop at unit vector `dir`, h metres above the base radius, turned by yaw,
+// with its y axis along `up` (the radial direction unless the prop leans with the slope).
+function placeMatrix(dir, h, yaw, scale, out, up = dir) {
   _ref.set(0, 1, 0);
-  if (Math.abs(dir.y) > 0.9) _ref.set(1, 0, 0);
-  const t = _x.crossVectors(_ref, dir).normalize();
-  const b = _z.crossVectors(dir, t);
+  if (Math.abs(up.y) > 0.9) _ref.set(1, 0, 0);
+  const t = _x.crossVectors(_ref, up).normalize();
+  const b = _z.crossVectors(up, t);
   const x = new THREE.Vector3().copy(t).multiplyScalar(Math.cos(yaw)).addScaledVector(b, Math.sin(yaw));
-  const z = new THREE.Vector3().crossVectors(x, dir);
-  out.makeBasis(x, dir, z);
+  const z = new THREE.Vector3().crossVectors(x, up);
+  out.makeBasis(x, up, z);
   out.scale(new THREE.Vector3(scale, scale, scale));
   out.setPosition(dir.x * (R + h), dir.y * (R + h), dir.z * (R + h));
   return out;
+}
+
+// How far the base of a prop reaches out from its centre (m, before scaling): the widest
+// vertex in the lowest 30% of its height, which is where it meets the ground.
+function footOf(geo) {
+  const p = geo.attributes.position;
+  let y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const cut = Math.max(0.05, y0 + 0.3 * (y1 - y0));
+  let r = 0;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) <= cut) r = Math.max(r, Math.hypot(p.getX(i), p.getZ(i)));
+  return r;
 }
 
 // Matrix with x along the road, y up, z to the right of the road.
@@ -172,10 +193,18 @@ export class Planet {
     this.lampS = [];
     for (let s = tube.s0 + 4.5; s < tube.s1 - 2; s += 9) this.lampS.push(s);
 
+    this._hc = new Map();
+    this._hi = {};
+    this._st = new THREE.Vector3();
+    this._sb = new THREE.Vector3();
+    this.propLog = []; // every prop's footprint and base, for the ground check (tools: world-ground)
     this.ponds = THEMES.map((th, n) => this.makePonds(n, th.ponds));
     this.spots = this.makeSpots();
     this.buildStatic();
 
+    // probe grid per wedge (patches ni x nj, bare-ground points gi x gj), the occluding sphere's depth
+    // below R and the screen margin; a check script can set globalThis.__ollieProbeCfg to try others
+    this.probeCfg = { ni: 4, nj: 8, gi: 2, gj: 4, occ: 0.6, margin: 1.1, ...globalThis.__ollieProbeCfg };
     this.chunks = [];
     for (let n = 0; n < N_LAPS; n++) {
       this.chunks[n] = [];
@@ -213,8 +242,7 @@ export class Planet {
       const n = 4 + Math.floor(rnd() * 2);
       for (let i = 0; i < n; i++) {
         const d = this.nearDir(up, 0.25 + rnd() * 0.75, rnd() * TAU);
-        const h = this.height(lap, f.phi, Math.asin(clamp(d.x, -1, 1)), info);
-        pos.push(d.multiplyScalar(R + h));
+        pos.push(d.multiplyScalar(R + this.meshHeight(lap, d, f.phi)));
       }
       groups.push({ lap, k: Math.floor(phi / DPHI) % K_SLOTS, s, pos, up, away, side });
     }
@@ -238,7 +266,7 @@ export class Planet {
     if (fade > 0) {
       const f = frameAt(s, this._lf);
       const box = this.leaves.userData.uniforms;
-      box.uBox.value.copy(f.P).multiplyScalar(R + 2.2);
+      box.uBox.value.copy(f.P).multiplyScalar(R + 1.5); // leaves from 0 to 3 m above the road
       box.uUp.value.copy(f.P);
       this._qi.copy(this.group.quaternion).invert();
       const d = this._camLocal.copy(camera.position).applyQuaternion(this._qi).distanceTo(box.uBox.value);
@@ -282,7 +310,7 @@ export class Planet {
   // A few points that stand for a chunk's outline: for each patch of the wedge, its highest
   // vertex, plus the bare ground at the patch corners.
   probesFor(chunk, k) {
-    const NI = 4, NJ = 8;
+    const NI = this.probeCfg.ni, NJ = this.probeCfg.nj;
     const best = new Array(NI * NJ).fill(null);
     const bestR = new Float32Array(NI * NJ);
     const v = new THREE.Vector3();
@@ -303,9 +331,10 @@ export class Planet {
       }
     });
     const out = best.filter(Boolean);
-    for (let i = 0; i <= 2; i++) {
-      for (let j = 0; j <= 4; j++) {
-        out.push(pointAt((k + i / 2) * DPHI, -PSI_BAND + (2 * PSI_BAND * j) / 4, new THREE.Vector3()).multiplyScalar(R));
+    const GI = this.probeCfg.gi, GJ = this.probeCfg.gj;
+    for (let i = 0; i <= GI; i++) {
+      for (let j = 0; j <= GJ; j++) {
+        out.push(pointAt((k + i / GI) * DPHI, -PSI_BAND + (2 * PSI_BAND * j) / GJ, new THREE.Vector3()).multiplyScalar(R));
       }
     }
     return out;
@@ -316,7 +345,8 @@ export class Planet {
   wedgeHidden(k, camera, other) {
     const q = this.group.quaternion;
     const cp = camera.position;
-    const occ = R - 0.6;
+    const occ = R - this.probeCfg.occ;
+    const mg = this.probeCfg.margin;
     const b = cp.lengthSq() - occ * occ;
     const lists = [this.chunks[this.shown[k]][k].userData.probes];
     if (other >= 0) lists.push(this.chunks[other][k].userData.probes);
@@ -333,7 +363,7 @@ export class Planet {
           if (t > 0 && t < dist) continue;
         }
         _wn.copy(_wp).project(camera);
-        if (_wn.z < 1 && Math.abs(_wn.x) < 1.1 && Math.abs(_wn.y) < 1.1) return false;
+        if (_wn.z < 1 && Math.abs(_wn.x) < mg && Math.abs(_wn.y) < mg) return false;
       }
     }
     return true;
@@ -378,9 +408,79 @@ export class Planet {
       return sp;
     };
     spots[1].push(settle(add(1, 'windmill', 185, -11, { clear: 2.6 }), 1.7));
-    spots[2].push(settle(add(2, 'turbine', 338, 12, { clear: 1.4 }), 0.6));
-    spots[2].push(add(2, 'sock', tube.s0 - 2.2, 6.3, { clear: 0.6 }));
+    // turbine: left of the pipe's approach, behind the headwall's left shoulder, so it frames the way in
+    spots[2].push(settle(add(2, 'turbine', 242, -11, { clear: 1.4 }), 0.6));
+    const sock = add(2, 'sock', tube.s0 - 2.2, 6.3, { clear: 0.6 });
+    sock.h0 = this.stand(2, sock.dir, sock.phi, 0.2).h - 0.03;
+    spots[2].push(sock);
     return spots;
+  }
+
+  // Height of lap n's ground as drawn (the terrain mesh, flat between its vertices) under the
+  // unit vector d. phiRef is any phi of the same lap close by.
+  meshHeight(n, d, phiRef) {
+    const psi = Math.asin(clamp(d.x, -1, 1));
+    let phi = Math.atan2(-d.z, d.y);
+    phi = phiRef + ((((phi - phiRef) % TAU) + TAU * 1.5) % TAU) - TAU / 2;
+    const du = DPHI / T_NI, dv = (2 * PSI_BAND) / T_NJ;
+    const u = phi / du, v = clamp((psi + PSI_BAND) / dv, 0, T_NJ - 1e-6);
+    const i0 = Math.floor(u), j0 = Math.floor(v);
+    const fu = u - i0, fv = v - j0;
+    const H = (i, j) => {
+      const key = (n * 4096 + i) * 64 + j;
+      let h = this._hc.get(key);
+      if (h === undefined) {
+        h = this.height(n, i * du, -PSI_BAND + j * dv, this._hi);
+        if (this._hc.size > 200000) this._hc.clear();
+        this._hc.set(key, h);
+      }
+      return h;
+    };
+    // the grid's two triangles per cell, as gridIndices() makes them
+    if (fu + fv <= 1) {
+      const ha = H(i0, j0);
+      return ha + fu * (H(i0 + 1, j0) - ha) + fv * (H(i0, j0 + 1) - ha);
+    }
+    const hd = H(i0 + 1, j0 + 1);
+    return hd + (1 - fu) * (H(i0, j0 + 1) - hd) + (1 - fv) * (H(i0 + 1, j0) - hd);
+  }
+
+  // Where a prop stands: its footprint (radius foot, m) must touch the drawn ground all round,
+  // so nothing floats. `tilt` 0 keeps it upright, 1 leans it with the slope. Returns the base
+  // height h (m above the base radius) and the up vector to build it on.
+  stand(n, dir, phiRef, foot, tilt = 0, ground = (d) => this.meshHeight(n, d, phiRef)) {
+    const hc = ground(dir);
+    let up = dir;
+    let gt = 0, gb = 0; // slope along the two tangents (m per m)
+    if (tilt > 0) {
+      const e = 0.3;
+      gt = (ground(this.nearDir(dir, e, 0)) - ground(this.nearDir(dir, e, Math.PI))) / (2 * e);
+      gb = (ground(this.nearDir(dir, e, Math.PI / 2)) - ground(this.nearDir(dir, e, -Math.PI / 2))) / (2 * e);
+      const t = this._st.crossVectors(this.tanRef(dir), dir).normalize();
+      const b = this._sb.crossVectors(dir, t);
+      up = dir.clone().addScaledVector(t, -gt * tilt).addScaledVector(b, -gb * tilt).normalize();
+    }
+    let h = hc;
+    if (foot > 0) {
+      const rings = foot > 1 ? [[foot * 0.25, 6], [foot * 0.5, 12], [foot * 0.75, 16], [foot, 24]]
+        : foot > 0.6 ? [[foot * 0.35, 6], [foot * 0.7, 12], [foot, 20]] : [[foot * 0.5, 6], [foot, 12]];
+      for (const [r, k] of rings) {
+        for (let i = 0; i < k; i++) {
+          const a = ((i + 0.5) / k) * TAU;
+          const g = ground(this.nearDir(dir, r, a));
+          h = Math.min(h, g - tilt * r * (gt * Math.cos(a) + gb * Math.sin(a)));
+        }
+      }
+    }
+    const rec = { n, dir, phiRef, foot, tilt, gt, gb, base: h, type: '' };
+    if (this.propLog) this.propLog.push(rec);
+    return { h, up, rec };
+  }
+
+  tanRef(dir) {
+    _ref.set(0, 1, 0);
+    if (Math.abs(dir.y) > 0.9) _ref.set(1, 0, 0);
+    return _ref;
   }
 
   // How far (m) the unit vector p is outside a landmark's flattened ground (0 or less: inside).
@@ -431,17 +531,35 @@ export class Planet {
     return out;
   }
 
+  // 1 within about 3.5 m of the border between two laps' wedges (phi a whole number of turns), so a
+  // prop reaching over the border stands on the same ground either side; 0 from about 9 m away.
+  seamWeight(phi) {
+    const pl = ((phi % TAU) + TAU) % TAU;
+    return 1 - smoothstep(SEAM.w0, SEAM.w1, Math.min(pl, TAU - pl));
+  }
+
   // Terrain height (above the base radius) in the scenery band, for lap n.
   height(n, phi, psi, info) {
     const th = THEMES[n];
     pointAt(phi, psi, _p);
     const x = _p.x, y = _p.y, z = _p.z;
     const nz = this.noise;
-    const o = n * 17.3;
     const dist = Math.abs(psi - psiOf(phi)) * R;
-    let hills = th.hill * (0.55 + 0.45 * nz(x * 1.7 + o, y * 1.7, z * 1.7)) * (0.6 + 0.4 * nz(x * 0.8 - o, y * 0.8 + 3, z * 0.8));
-    const bump = nz(x * 5.5 + o, y * 5.5, z * 5.5);
-    hills += th.bump * bump + 0.1 * nz(x * 12 - o, y * 12 + 5, z * 12);
+    const hillsOf = (hill, bumpAmp, o) => {
+      const b = nz(x * 5.5 + o, y * 5.5, z * 5.5);
+      const v = hill * (0.55 + 0.45 * nz(x * 1.7 + o, y * 1.7, z * 1.7)) * (0.6 + 0.4 * nz(x * 0.8 - o, y * 0.8 + 3, z * 0.8)) +
+        bumpAmp * b + 0.1 * nz(x * 12 - o, y * 12 + 5, z * 12);
+      return [v, b];
+    };
+    let [hills, bump] = hillsOf(th.hill, th.bump, n * 17.3);
+    // Where one lap's wedges meet the next lap's (the wedge border at every lap start), all laps
+    // fade to one shared ground, so the two versions meet without a step.
+    const ws = this.seamWeight(phi);
+    if (ws > 0) {
+      const [hs, bs] = hillsOf(SEAM.hill, SEAM.bump, SEAM.o);
+      hills = lerp(hills, hs, ws);
+      bump = lerp(bump, bs, ws);
+    }
     hills = Math.max(0, hills);
     const m = smoothstep(HALF_W + 0.8, HALF_W + 6.5, dist);
     let h = -0.2 + m * (hills + 0.2);
@@ -493,6 +611,21 @@ export class Planet {
   // crests a step lighter and yellower, hollows a step darker and bluer, a worn dirt shoulder
   // with a darker band where the grass starts, wet sand round the ponds.
   terrainColor(n, phi, psi, h, info, out) {
+    this.ownColor(n, phi, psi, h, info, out);
+    // near a lap border, blend half way towards the next (or last) lap's colours, so both sides meet
+    const pl = ((phi % TAU) + TAU) % TAU;
+    const ws = 1 - smoothstep(0, SEAM.w1, Math.min(pl, TAU - pl));
+    if (ws > 0) {
+      const other = (n + (pl > Math.PI ? 1 : N_LAPS - 1)) % N_LAPS;
+      const inf2 = this._ci || (this._ci = {});
+      const h2 = this.height(other, phi, psi, inf2);
+      this.ownColor(other, phi, psi, h2, inf2, _c2);
+      out.lerp(_c2, 0.5 * ws);
+    }
+    return out;
+  }
+
+  ownColor(n, phi, psi, h, info, out) {
     const th = THEMES[n];
     pointAt(phi, psi, _p);
     const nb = this.noise2(_p.x * 2 + n * 5, _p.y * 2, _p.z * 2);
@@ -517,7 +650,7 @@ export class Planet {
   }
 
   terrainMesh(n, phiA, phiB, trees = []) {
-    const nI = 16, nJ = 60;
+    const nI = T_NI, nJ = T_NJ;
     const pos = new Float32Array((nI + 1) * (nJ + 1) * 3);
     const col = new Float32Array((nI + 1) * (nJ + 1) * 3);
     const info = {};
@@ -636,7 +769,15 @@ export class Planet {
           else geo2 = rnd() < 0.5 ? Props.roundTree(rnd, ['#4f9a3a', '#5fae45', '#79bf4c']) : Props.bush(rnd, ['#4f9a3a', '#6aa84a']);
         }
         pointAt(phi, psi, _q);
-        geo2.applyMatrix4(placeMatrix(_q, h - 0.05, rnd() * TAU, 0.85 + rnd() * 0.4, _m));
+        const dir = _q.clone();
+        const yaw = rnd() * TAU, sc = 0.85 + rnd() * 0.4;
+        const capGround = (d) => {
+          let ph = Math.atan2(-d.z, d.y);
+          ph = ((ph % TAU) + TAU) % TAU;
+          return this.capHeight(sign, ph, Math.asin(clamp(d.x, -1, 1)));
+        };
+        const st = this.stand(-1, dir, phi, footOf(geo2) * sc, 0, capGround);
+        geo2.applyMatrix4(placeMatrix(dir, st.h - 0.06, yaw, sc, _m));
         deco.push(geo2);
       }
     }
@@ -1076,14 +1217,16 @@ export class Planet {
               const fd = this.nearDir(dir, Math.sqrt(rnd()) * 0.75, rnd() * TAU);
               const fpsi = Math.asin(clamp(fd.x, -1, 1));
               if (Math.abs(fpsi - psiOf(phi)) * R < HALF_W + clear || !okAt(fd, clear)) continue;
-              const fh = this.height(n, phi, fpsi, info);
+              const fh = this.stand(n, fd, phi, 0.06).h;
               out.push(Props.flower(rnd, petal).applyMatrix4(placeMatrix(fd, fh - 0.03, rnd() * TAU, 0.85 + rnd() * 0.35, _m)));
             }
             break;
           }
-          const h = this.height(n, phi, psi, info);
           const geo = this.prop(type, rnd, th);
-          geo.applyMatrix4(placeMatrix(dir, h - 0.04, rnd() * TAU, 0.8 + rnd() * 0.45, _m));
+          const yaw = rnd() * TAU, sc = 0.8 + rnd() * 0.45;
+          const st = this.stand(n, dir, phi, footOf(geo) * sc, TILT[type] ?? 0);
+          st.rec.type = type;
+          geo.applyMatrix4(placeMatrix(dir, st.h - 0.03, yaw, sc, _m, st.up));
           out.push(geo);
           if (type === 'roundTree' || type === 'birch' || type === 'pine') extra.trees.push(dir);
           break;
@@ -1123,16 +1266,18 @@ export class Planet {
       if (info.pond > 0.3 || info.paved > 0 || info.rocky > 0.4) continue;
       this.terrainColor(n, f.phi, psi, h, info, tc);
       const base = tc.clone().multiplyScalar(0.85);
-      extra.grass.push({ m: placeMatrix(dir, h - 0.02, rnd() * TAU, 1, new THREE.Matrix4()), base, tip: th.tip, h: 0.24, n: 3 + Math.floor(rnd() * 3) });
+      const gh = this.stand(n, dir, f.phi, 0.12).h;
+      extra.grass.push({ m: placeMatrix(dir, gh - 0.02, rnd() * TAU, 1, new THREE.Matrix4()), base, tip: th.tip, h: 0.24, n: 3 + Math.floor(rnd() * 3) });
     }
     for (let s = sA; s < sB; s += 1.4) {
       if (n === 2 && s > tube.s0 - 1 && s < tube.s1 + 1) continue;
       frameAt(s + rnd(), f);
       const side = rnd() < 0.5 ? -1 : 1;
       const dir = surfacePoint(f, side * (HALF_W + 0.35 + rnd() * 0.9), 0, new THREE.Vector3()).normalize();
-      const h = this.height(n, f.phi, Math.asin(clamp(dir.x, -1, 1)), info);
       if (!okAt(dir, 0.2)) continue;
-      out.push(Props.pebbles(rnd).applyMatrix4(placeMatrix(dir, h - 0.02, rnd() * TAU, 1, _m)));
+      const geo = Props.pebbles(rnd);
+      const st = this.stand(n, dir, f.phi, footOf(geo), 1);
+      out.push(geo.applyMatrix4(placeMatrix(dir, st.h - 0.02, rnd() * TAU, 1, _m, st.up)));
     }
     // roadside bits
     for (const ft of features) {
@@ -1140,7 +1285,10 @@ export class Planet {
       frameAt(ft.s0 - 1.2, f);
       for (const side of [-1, 1]) {
         const geo = Props.trafficCone();
-        geo.applyMatrix4(roadMatrix(f, side * (HALF_W + 0.45), -0.05, false, _m));
+        const dir = surfacePoint(f, side * (HALF_W + 0.45), 0, new THREE.Vector3()).normalize();
+        const st = this.stand(n, dir, f.phi, 0.17, 1);
+        st.rec.type = 'cone';
+        geo.applyMatrix4(placeMatrix(dir, st.h - 0.02, 0, 1, _m, st.up));
         out.push(geo);
       }
     }
@@ -1151,7 +1299,8 @@ export class Planet {
         const side = Math.round(s) % 2 ? 1 : -1;
         if (this.nearSpot(n, surfacePoint(f, side * (HALF_W + 1.5), 0, _q).normalize(), 1.2)) continue;
         const geo = Props.bench();
-        geo.applyMatrix4(roadMatrix(f, side * (HALF_W + 1.5), -0.05, side > 0, _m));
+        const dir = surfacePoint(f, side * (HALF_W + 1.5), 0, new THREE.Vector3()).normalize();
+        geo.applyMatrix4(roadMatrix(f, side * (HALF_W + 1.5), this.stand(n, dir, f.phi, footOf(geo)).h - 0.02, side > 0, _m));
         out.push(geo);
       }
     }
@@ -1160,7 +1309,8 @@ export class Planet {
       if (ss >= sA && ss < sB) {
         frameAt(ss, f);
         const geo = Props.sign('#ffcf33');
-        geo.applyMatrix4(roadMatrix(f, HALF_W + 0.9, -0.05, false, _m));
+        const dir = surfacePoint(f, HALF_W + 0.9, 0, new THREE.Vector3()).normalize();
+        geo.applyMatrix4(roadMatrix(f, HALF_W + 0.9, this.stand(n, dir, f.phi, 0.05).h - 0.04, false, _m));
         out.push(geo);
       }
       for (const [ds, u] of [[5, -HALF_W - 1.0], [5.6, -HALF_W - 1.7], [9, HALF_W + 1.2]]) {
@@ -1168,7 +1318,8 @@ export class Planet {
         if (bs < sA || bs >= sB) continue;
         frameAt(bs, f);
         const geo = Props.barrel(rnd);
-        geo.applyMatrix4(roadMatrix(f, u, -0.05, false, _m));
+        const dir = surfacePoint(f, u, 0, new THREE.Vector3()).normalize();
+        geo.applyMatrix4(roadMatrix(f, u, this.stand(n, dir, f.phi, 0.3).h - 0.03, false, _m));
         out.push(geo);
       }
     }

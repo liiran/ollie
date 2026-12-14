@@ -25,8 +25,8 @@ Then open http://localhost:5180/.
 | S or Down | brake |
 | A / D or Left / Right | carve left and right (in the pipe: climb the walls) |
 | hold Space, then let go | crouch, then ollie (jump) |
-| after an ollie, in the air: W / S / A / D | kickflip / heelflip / shove-it / tre flip |
-| in the air: Q / E | spin your body left / right |
+| in the air: W / S / A / D | kickflip / heelflip / shove-it / tre flip |
+| in the air: Q / E | spin left / right: a tap is a 180, each extra tap or holding it adds more |
 | in the air: F | backflip |
 | R | start a new run from the beginning |
 | T | start a new run just before the pipe |
@@ -39,17 +39,38 @@ If you are too slow to get up a ramp and stop on it, you roll back down it.
 Pushing (W, or the automatic push when you are slow) always gets you up and
 over, even from a standstill at the foot of the ramp.
 
-Flip tricks (W, S, A, D in the air) only work after an ollie, and only for a key
-you press once you are off the ground. So tapping W to push while you roll off
-a ramp just pushes; it never starts a kickflip. Spins (Q, E) and the backflip
-(F) work in any air.
+Trick keys work in any air: after an ollie, off a ramp, or popping off a rail.
+On the ground W, S, A and D only push, brake and turn, so tapping W to push
+never flips you. A trick key pressed while you crouch (Space held) waits and
+starts the moment you leave the ground.
 
-Land on a rail to grind it. If you land before a trick has finished turning,
-you fall off, so start tricks early. Tricks done back to back without falling
-build a combo: their points are multiplied by how many there were, up to ×3.
-Any air of about half a second or more scores a little on its own, so rolling
-off a kicker counts. The "+N in the air" line under the score shows what you
-will be paid if you land now.
+Landing tricks is forgiving:
+
+- A flip that is at least half done when you touch down finishes on its own and
+  counts. In a short air a flip also plays a little faster so it fits. Pressed
+  so late that it could not get halfway, the key is just ignored (the screen
+  says "too late"), so a late press never makes you fall.
+- A second flip key pressed while one is still turning is done right after it,
+  if there is air left for it. For example W then S on a big ollie is a
+  kickflip and then a heelflip.
+- A tap of Q or E turns you a clean 180 and stops there. Tap twice (or hold)
+  for a 360. If there isn't enough air left, you settle on the nearest half
+  turn instead. Holding Q or E all the way to the ground is the main way left to
+  fall: land sideways and you bail.
+- F (backflip) fits itself to the air too, as long as you press it early in an
+  ollie. Even a quick tap ollie on flat ground has room for one.
+
+While you are in the air, the trick you are doing shows above the skater with a
+ring that fills up. It turns green with a tick once landing would be clean. If
+you do fall, the "Bail!" note says why, for example "landed mid-spin".
+
+Land on a rail to grind it. Tricks done back to back without falling build a
+combo: their points are multiplied by how many there were, up to ×3. Any air of
+about half a second or more scores a little on its own, so rolling off a kicker
+counts.
+
+Leave the keys alone and the skater pushes along by themselves, round and
+round, so the game plays itself.
 
 A new run (R or T) sets the score back to 0, and from then on your best score
 so far shows under it as "best", until you reload the page. For example, score

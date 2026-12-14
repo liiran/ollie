@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Planet } from './planet.js';
 import { Skater } from './skater.js';
 import { Game, START_S } from './game.js';
-import { CameraRig } from './cameraRig.js';
+import { CameraRig, autoOrbit } from './cameraRig.js';
 import { makeSky } from './sky.js';
 import { Hud } from './hud.js';
 import { Fx } from './fx.js';
@@ -192,7 +192,8 @@ function updateVisuals(dt, t) {
   fx.update(dt);
   sky.update(camera, t);
   hud.setLap(LAP_NAMES[lapOf(game.s)]);
-  hud.update(game.score, game.airPoints(), Math.abs(game.v), game.best);
+  hud.update(game.score, game.airPoints(), Math.abs(game.v), game.best, autoOrbit(game.s) < 0.5);
+  hud.setAir(game.airInfo());
 }
 
 // ---- loop: fixed physics steps, one render per frame

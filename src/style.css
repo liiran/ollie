@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #dde9f1; }
-body { font-family: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif; color: #fff; user-select: none; }
+body { font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Segoe UI", system-ui, sans-serif; color: #fff; user-select: none; }
 #c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
 #c:active { cursor: grabbing; }
 
@@ -22,23 +22,33 @@ body { font-family: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-se
 
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 2px 8px rgba(0,20,40,0.35); }
 #title { position: absolute; top: 18px; left: 22px; display: flex; align-items: baseline; gap: 12px; }
-.logo { font-weight: 900; font-size: 30px; letter-spacing: -0.5px; }
-#lap { font-weight: 700; font-size: 15px; opacity: 0.9; padding: 3px 10px; border-radius: 99px; background: rgba(255,255,255,0.18); backdrop-filter: blur(4px); }
+.logo { font-weight: 900; font-size: clamp(28px, 2.2vw + 6px, 44px); letter-spacing: -0.5px; }
+#lap { font-weight: 700; font-size: 15px; opacity: 0.9; padding: 3px 10px; border-radius: 99px; background: rgba(20,32,48,0.34); backdrop-filter: blur(4px); }
 #lap.flash { animation: lapflash 1.2s ease-out; }
-@keyframes lapflash { 0% { background: rgba(255,210,80,0.9); transform: scale(1.15); } 100% { background: rgba(255,255,255,0.18); transform: scale(1); } }
+@keyframes lapflash { 0% { background: rgba(255,210,80,0.9); transform: scale(1.15); } 100% { background: rgba(20,32,48,0.34); transform: scale(1); } }
 
 #score { position: absolute; top: 16px; right: 24px; text-align: right; }
-#points { font-weight: 900; font-size: 34px; font-variant-numeric: tabular-nums; }
+#points { font-weight: 900; font-size: clamp(30px, 2.4vw + 6px, 48px); font-variant-numeric: tabular-nums; }
 #combo { font-weight: 700; font-size: 14px; color: #ffe07a; min-height: 18px; }
 #best { font-weight: 700; font-size: 13px; opacity: 0.8; }
 
-#popups { position: absolute; top: 24%; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+/* pop-ups sit above the skater in the far view, with a dark sticker outline so they read on sky and road.
+   The stack's bottom edge is fixed at 20% of the height and it grows upwards (two at most, see Hud.popup),
+   so the newest is nearest the action and a second one never lands on the skater. */
+#popups { position: absolute; bottom: 80%; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .pop { text-align: center; animation: pop 1.7s cubic-bezier(.2,.9,.3,1.2) forwards; }
-.pop b { display: block; font-weight: 900; font-size: 30px; letter-spacing: 0.3px; }
-.pop span { display: block; font-weight: 700; font-size: 17px; color: #ffe07a; }
-.pop.big b { font-size: 42px; color: #fff3c4; }
-.pop.grind b { color: #c7f0ff; }
-.pop.bail b { color: #ff9b8a; }
+.pop b {
+  display: block; font-weight: 900; font-size: clamp(28px, 2vw + 8px, 40px); letter-spacing: 0.3px;
+  text-shadow: 0 3px 0 #22304a, 2px 0 0 #22304a, -2px 0 0 #22304a, 0 -2px 0 #22304a,
+    2px 2px 0 #22304a, -2px 2px 0 #22304a, 0 8px 18px rgba(10,20,40,.35);
+}
+.pop span {
+  display: block; font-weight: 700; font-size: 17px; color: #ffe07a;
+  text-shadow: 0 2px 0 #22304a, 1.5px 0 0 #22304a, -1.5px 0 0 #22304a, 0 -1.5px 0 #22304a, 0 6px 12px rgba(10,20,40,.3);
+}
+.pop.big b { font-size: clamp(38px, 2.8vw + 10px, 54px); color: #ffd84a; }
+.pop.grind b { color: #7fe3ff; }
+.pop.bail b { color: #ff6b5a; }
 @keyframes pop {
   0% { opacity: 0; transform: translateY(14px) scale(0.6); }
   12% { opacity: 1; transform: translateY(0) scale(1.08); }
@@ -47,17 +57,24 @@ body { font-family: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-se
   100% { opacity: 0; transform: translateY(-26px) scale(0.96); }
 }
 
-#speed { position: absolute; left: 22px; bottom: 22px; width: 160px; height: 8px; border-radius: 99px; background: rgba(255,255,255,0.25); overflow: hidden; }
+#speed { position: absolute; left: 22px; bottom: 22px; width: 180px; height: 9px; border-radius: 99px; background: rgba(20,32,48,0.30); overflow: hidden; }
 #speedfill { height: 100%; width: 0; background: linear-gradient(90deg, #ffd25a, #ff7a3c); border-radius: 99px; }
 
 #help {
-  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
-  background: rgba(20,32,48,0.42); backdrop-filter: blur(6px); border-radius: 14px; padding: 10px 16px;
-  font-size: 13px; font-weight: 600; line-height: 1.9; text-align: center; text-shadow: none; white-space: nowrap;
-  transition: opacity 0.3s;
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: min(620px, 92vw);
+  background: rgba(20,32,48,0.42); backdrop-filter: blur(6px); border-radius: 14px; padding: 8px 14px;
+  font-size: 12px; font-weight: 600; line-height: 1.75; text-align: center; text-shadow: none; white-space: normal;
+  transition: opacity 0.2s, visibility 0s;
 }
-#help.hidden { opacity: 0; }
 #help .dot { opacity: 0.5; margin: 0 4px; }
+#helppill {
+  position: absolute; right: 22px; bottom: 18px; padding: 4px 10px 4px 6px; border-radius: 99px;
+  background: rgba(20,32,48,0.38); backdrop-filter: blur(4px); font-weight: 700; font-size: 12px; line-height: 20px;
+  text-shadow: none; transition: opacity 0.2s, visibility 0s;
+}
+#helppill kbd { margin: 0 4px 0 0; }
+/* hidden for real (not just see-through), after the 0.4 s fade */
+#help.hidden, #helppill.hidden { opacity: 0; visibility: hidden; transition: opacity 0.4s, visibility 0s 0.4s; }
 kbd {
   display: inline-block; min-width: 22px; padding: 0 6px; margin: 0 2px; border-radius: 6px; text-align: center;
   background: rgba(255,255,255,0.9); color: #1f2a37; font: 700 12px/20px ui-monospace, monospace; box-shadow: 0 2px 0 rgba(0,0,0,0.25);

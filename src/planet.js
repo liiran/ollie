@@ -1,0 +1,869 @@
+// The planet. Its surface is split into K_SLOTS wedges around the road's great circle.
+// Each wedge has one prebuilt chunk per lap (terrain, road, rails, props, the pipe), and at
+// any moment it shows the chunk of the lap nearest the skater. Chunks change over on the far
+// side of the planet, which the camera never sees, so the world feels bigger than the ball.
+// The two polar caps (a mountain and a lake) never change.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import {
+  R, N_LAPS, HALF_W, TUBE_R, TAU, PSI_BAND, psiOf, pointAt, sAtPhi, phiAtS, frameAt, makeFrame,
+  surfacePoint, groundAt, makeGround, features, rails, tube, laps,
+} from './track.js';
+import { mulberry32, makeNoise, smoothstep, clamp, lerp } from './rng.js';
+import * as Props from './props.js';
+import { concreteTexture, graffitiTexture } from './textures.js';
+
+export const K_SLOTS = 24;
+const DPHI = TAU / K_SLOTS;
+
+const C = (hex) => new THREE.Color(hex);
+const THEMES = [
+  {
+    name: 'Meadow',
+    grass: [C('#79b94b'), C('#62a541'), C('#9acb5c')],
+    dirt: C('#c98d57'),
+    hill: 2.3,
+    bump: 0.35,
+    leaves: ['#4f9a3a', '#5fae45', '#3f8838', '#79bf4c', '#8fc957'],
+    props: [['roundTree', 0.03], ['bush', 0.03], ['flower', 0.14], ['rock', 0.008], ['pine', 0.005]],
+    ponds: 2,
+  },
+  {
+    name: 'Autumn',
+    grass: [C('#adaa4a'), C('#999a3e'), C('#c4b65a')],
+    dirt: C('#b8743f'),
+    hill: 2.6,
+    bump: 0.4,
+    leaves: ['#e0782f', '#d4472c', '#f0b335', '#c9622a', '#e89a3a', '#b8402a'],
+    props: [['roundTree', 0.03], ['birch', 0.012], ['bush', 0.02], ['pumpkin', 0.012], ['hayBale', 0.004], ['rock', 0.008], ['leafPile', 0.03]],
+    ponds: 1,
+  },
+  {
+    name: 'The Pipe',
+    grass: [C('#7d9b5d'), C('#6a8a50'), C('#8fa766')],
+    dirt: C('#9b8f7c'),
+    hill: 3.0,
+    bump: 0.5,
+    leaves: ['#3c6e3e', '#44784a', '#335f37', '#4f8650'],
+    props: [['pine', 0.026], ['rock', 0.03], ['boulder', 0.006], ['bush', 0.015], ['barrel', 0.002]],
+    ponds: 0,
+  },
+];
+const CAP_GRASS = C('#6da84b');
+const ROCK = C('#8b8e92');
+const SAND = C('#e2cf9c');
+const SNOW = C('#f3f6f8');
+
+// How far from the road (beyond its edge) each prop must stay, in metres.
+const CLEAR = { roundTree: 2.4, birch: 2.0, pine: 2.4, bush: 1.0, flower: 0.4, rock: 1.0, boulder: 2.4, pumpkin: 0.8, hayBale: 1.4, leafPile: 0.6, barrel: 1.2, reed: 0.5 };
+
+const GRAFFITI = [
+  ['OLLIE', ['#ffd23f', '#ff4f8b', '#ff7a1a']],
+  ['KICK', ['#7cf0ff', '#2b59ff', '#7a2bff']],
+  ['POP!', ['#b6ff5c', '#16a34a', '#0f766e']],
+  ['ROLL', ['#ffffff', '#ff3b3b', '#ff9f1c']],
+  ['RAD', ['#ff9bf5', '#8b2bff', '#ff2b7a']],
+  ['SKATE', ['#fff27a', '#f97316', '#e11d48']],
+];
+
+const _p = new THREE.Vector3();
+const _q = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+const _x = new THREE.Vector3();
+const _z = new THREE.Vector3();
+const _ref = new THREE.Vector3();
+const _c = new THREE.Color();
+const _wp = new THREE.Vector3();
+const _wd = new THREE.Vector3();
+const _wn = new THREE.Vector3();
+
+function placeMatrix(dir, h, yaw, scale, out) {
+  _ref.set(0, 1, 0);
+  if (Math.abs(dir.y) > 0.9) _ref.set(1, 0, 0);
+  const t = _x.crossVectors(_ref, dir).normalize();
+  const b = _z.crossVectors(dir, t);
+  const x = new THREE.Vector3().copy(t).multiplyScalar(Math.cos(yaw)).addScaledVector(b, Math.sin(yaw));
+  const z = new THREE.Vector3().crossVectors(x, dir);
+  out.makeBasis(x, dir, z);
+  out.scale(new THREE.Vector3(scale, scale, scale));
+  out.setPosition(dir.x * (R + h), dir.y * (R + h), dir.z * (R + h));
+  return out;
+}
+
+// Matrix with x along the road, y up, z to the right of the road.
+function roadMatrix(f, u, h, flip, out) {
+  surfacePoint(f, u, h, _q);
+  const up = _p.copy(_q).normalize();
+  const x = new THREE.Vector3().copy(f.T).addScaledVector(up, -f.T.dot(up)).normalize();
+  if (flip) x.negate();
+  const z = new THREE.Vector3().crossVectors(x, up);
+  out.makeBasis(x, up, z);
+  out.setPosition(_q);
+  return out;
+}
+
+function gridIndices(nI, nJ, flip) {
+  const idx = [];
+  for (let i = 0; i < nI; i++) {
+    for (let j = 0; j < nJ; j++) {
+      const a = i * (nJ + 1) + j, b = a + 1, c = a + nJ + 1, d = c + 1;
+      if (flip) idx.push(a, c, b, b, c, d);
+      else idx.push(a, b, c, b, d, c);
+    }
+  }
+  return idx;
+}
+
+function samplesFor(a, b, step) {
+  const out = [];
+  const n = Math.max(1, Math.ceil((b - a) / step));
+  for (let i = 0; i <= n; i++) out.push(a + ((b - a) * i) / n);
+  for (const f of features) {
+    for (const bp of [f.s0, f.s0 + f.len - 0.004, f.s0 + f.len]) if (bp > a && bp < b) out.push(bp);
+  }
+  out.sort((x, y) => x - y);
+  return out.filter((v, i) => i === 0 || v - out[i - 1] > 1e-4);
+}
+
+export class Planet {
+  constructor() {
+    this.group = new THREE.Group();
+    this.group.name = 'planet';
+    this.noise = makeNoise(5);
+    this.noise2 = makeNoise(9);
+    this.frame = makeFrame();
+    this.ground = makeGround();
+
+    const roadTex = concreteTexture(7, true);
+    const tubeTex = concreteTexture(13, true);
+    this.mats = {
+      terrain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }),
+      deco: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }),
+      road: new THREE.MeshStandardMaterial({ map: roadTex, vertexColors: true, roughness: 0.8 }),
+      metal: new THREE.MeshStandardMaterial({ color: '#cfd5dd', metalness: 0.8, roughness: 0.28 }),
+      tubeIn: new THREE.MeshStandardMaterial({ map: tubeTex, vertexColors: true, roughness: 0.92 }),
+      tubeOut: new THREE.MeshStandardMaterial({ map: tubeTex, color: '#c9c3b7', roughness: 0.95 }),
+      lamp: new THREE.MeshStandardMaterial({ color: '#fff1d6', emissive: '#ffb860', emissiveIntensity: 3 }),
+      water: new THREE.MeshStandardMaterial({ color: '#3a9fc6', roughness: 0.1, metalness: 0.1, transparent: true, opacity: 0.86 }),
+      under: new THREE.MeshStandardMaterial({ color: '#4d7a36', roughness: 1 }),
+    };
+    this.graffiti = GRAFFITI.map(([w, cols], i) => new THREE.MeshStandardMaterial({
+      map: graffitiTexture(w, cols, 50 + i), transparent: true, depthWrite: false, roughness: 0.9,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }));
+
+    this.lampS = [];
+    for (let s = tube.s0 + 4.5; s < tube.s1 - 2; s += 9) this.lampS.push(s);
+
+    this.ponds = THEMES.map((th, n) => this.makePonds(n, th.ponds));
+    this.buildStatic();
+
+    this.chunks = [];
+    for (let n = 0; n < N_LAPS; n++) {
+      this.chunks[n] = [];
+      for (let k = 0; k < K_SLOTS; k++) {
+        const c = this.buildChunk(n, k);
+        c.visible = false;
+        this.group.add(c);
+        c.userData.probes = this.probesFor(c, k);
+        this.chunks[n][k] = c;
+      }
+    }
+    this.shown = new Array(K_SLOTS).fill(-1);
+    this.stats = { lazy: 0, forced: 0, forcedVisible: 0 };
+  }
+
+  // Pick which lap's chunk each wedge shows. A wedge less than FAR laps ahead must show the lap
+  // you are about to ride; one less than FAR behind keeps the lap you just rode. In between
+  // (round the far side) it changes over only once the camera cannot see any of it, and is
+  // forced to change once it reaches the near zone ahead.
+  updateVisibility(s, camera, force = false) {
+    const FAR = 0.28;
+    const x = phiAtS(s) / TAU;
+    for (let k = 0; k < K_SLOTS; k++) {
+      const c = (k + 0.5) / K_SLOTS;
+      const f = (((c - x) % 1) + 1) % 1; // how far ahead the wedge is, in laps
+      const ahead = ((Math.floor(x + f) % N_LAPS) + N_LAPS) % N_LAPS;
+      const behind = (ahead + N_LAPS - 1) % N_LAPS;
+      const cur = this.shown[k];
+      let want = cur;
+      if (force || (cur !== ahead && cur !== behind)) want = f < 0.5 ? ahead : behind;
+      else if (f <= FAR) want = ahead;
+      else if (f >= 1 - FAR) want = behind;
+      else if (cur === behind && this.wedgeHidden(k, camera, ahead)) want = ahead;
+      if (want !== cur) {
+        if (!force && f <= FAR && cur === behind) {
+          this.stats.forced++;
+          if (!this.wedgeHidden(k, camera, want)) this.stats.forcedVisible++;
+        } else if (!force) this.stats.lazy++;
+        if (cur >= 0) this.chunks[cur][k].visible = false;
+        this.chunks[want][k].visible = true;
+        this.shown[k] = want;
+      }
+    }
+  }
+
+  // A few points that stand for a chunk's outline: for each patch of the wedge, its highest
+  // vertex, plus the bare ground at the patch corners.
+  probesFor(chunk, k) {
+    const NI = 4, NJ = 8;
+    const best = new Array(NI * NJ).fill(null);
+    const bestR = new Float32Array(NI * NJ);
+    const v = new THREE.Vector3();
+    chunk.updateMatrixWorld(true);
+    chunk.traverse((o) => {
+      if (!o.isMesh) return;
+      const p = o.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+        const r = v.length();
+        const psi = Math.asin(clamp(v.x / r, -1, 1));
+        let phi = Math.atan2(-v.z, v.y);
+        phi = ((phi % TAU) + TAU) % TAU;
+        const fi = clamp(Math.floor(((phi / DPHI - k + K_SLOTS * 1.5) % K_SLOTS - K_SLOTS / 2) * NI), 0, NI - 1);
+        const fj = clamp(Math.floor(((psi + PSI_BAND) / (2 * PSI_BAND)) * NJ), 0, NJ - 1);
+        const c = fi * NJ + fj;
+        if (r > bestR[c]) { bestR[c] = r; best[c] = v.clone(); }
+      }
+    });
+    const out = best.filter(Boolean);
+    for (let i = 0; i <= 2; i++) {
+      for (let j = 0; j <= 4; j++) {
+        out.push(pointAt((k + i / 2) * DPHI, -PSI_BAND + (2 * PSI_BAND * j) / 4, new THREE.Vector3()).multiplyScalar(R));
+      }
+    }
+    return out;
+  }
+
+  // True when nothing of the chunks in wedge k is on screen: every probe point is either
+  // behind the planet or outside the camera's view.
+  wedgeHidden(k, camera, other) {
+    const q = this.group.quaternion;
+    const cp = camera.position;
+    const occ = R - 0.6;
+    const b = cp.lengthSq() - occ * occ;
+    const lists = [this.chunks[this.shown[k]][k].userData.probes];
+    if (other >= 0) lists.push(this.chunks[other][k].userData.probes);
+    for (const probes of lists) {
+      for (const p of probes) {
+        _wp.copy(p).applyQuaternion(q);
+        _wd.subVectors(_wp, cp);
+        const dist = _wd.length();
+        _wd.divideScalar(dist);
+        const bq = cp.dot(_wd);
+        const disc = bq * bq - b;
+        if (disc > 0) {
+          const t = -bq - Math.sqrt(disc);
+          if (t > 0 && t < dist) continue;
+        }
+        _wn.copy(_wp).project(camera);
+        if (_wn.z < 1 && Math.abs(_wn.x) < 1.1 && Math.abs(_wn.y) < 1.1) return false;
+      }
+    }
+    return true;
+  }
+
+  makePonds(n, count) {
+    const rnd = mulberry32(300 + n);
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      for (let tries = 0; tries < 20; tries++) {
+        const phi = TAU * n + TAU * (0.1 + 0.8 * rnd());
+        const r = 2.2 + rnd() * 1.4;
+        const side = rnd() < 0.5 ? -1 : 1;
+        const psi = psiOf(phi) + (side * (HALF_W + r + 3 + rnd() * 4)) / R;
+        if (Math.abs(psi) > PSI_BAND - (r + 2) / R) continue;
+        const dir = pointAt(phi, psi, new THREE.Vector3());
+        if (out.some((p) => p.dir.angleTo(dir) * R < p.r + r + 4)) continue;
+        out.push({ phi, psi, r, dir });
+        break;
+      }
+    }
+    return out;
+  }
+
+  // Terrain height (above the base radius) in the scenery band, for lap n.
+  height(n, phi, psi, info) {
+    const th = THEMES[n];
+    pointAt(phi, psi, _p);
+    const x = _p.x, y = _p.y, z = _p.z;
+    const nz = this.noise;
+    const o = n * 17.3;
+    const dist = Math.abs(psi - psiOf(phi)) * R;
+    let hills = th.hill * (0.55 + 0.45 * nz(x * 1.7 + o, y * 1.7, z * 1.7)) * (0.6 + 0.4 * nz(x * 0.8 - o, y * 0.8 + 3, z * 0.8));
+    hills += th.bump * nz(x * 5.5 + o, y * 5.5, z * 5.5);
+    hills = Math.max(0, hills);
+    const m = smoothstep(HALF_W + 0.8, HALF_W + 6.5, dist);
+    let h = -0.2 + m * (hills + 0.2);
+    info.rocky = 0;
+    info.pond = 0;
+    if (n === 2) {
+      const s = sAtPhi(phi);
+      const along = smoothstep(tube.s0 - 1, tube.s0 + 2.5, s) * (1 - smoothstep(tube.s1 - 2.5, tube.s1 + 1, s));
+      if (along > 0) {
+        const inner = TUBE_R + 0.55;
+        if (dist < inner) {
+          h = lerp(h, -0.32, along);
+        } else {
+          const bank = (2.4 + 1.3 * nz(x * 4 + 9, y * 4, z * 4)) *
+            (1 - smoothstep(inner + 1.0, inner + 6.5, dist)) * smoothstep(inner, inner + 0.7, dist);
+          h = Math.max(h, lerp(h, bank, along));
+          info.rocky = along * (1 - smoothstep(inner + 1.0, inner + 6.0, dist));
+        }
+      }
+    }
+    for (const pd of this.ponds[n]) {
+      const d = _p.angleTo(pd.dir) * R;
+      if (d < pd.r + 1.6) {
+        const k = 1 - smoothstep(pd.r - 0.8, pd.r + 1.6, d);
+        h = lerp(h, -0.85, k);
+        info.pond = Math.max(info.pond, k);
+      }
+    }
+    const e = smoothstep(PSI_BAND, PSI_BAND - 0.18, Math.abs(psi));
+    info.dist = dist;
+    info.edge = e;
+    return h * e;
+  }
+
+  terrainColor(n, phi, psi, h, info, out) {
+    const th = THEMES[n];
+    pointAt(phi, psi, _p);
+    const nv = this.noise2(_p.x * 6 + n * 5, _p.y * 6, _p.z * 6);
+    out.copy(th.grass[0]).lerp(th.grass[1], clamp(0.5 + nv, 0, 1));
+    out.lerp(th.grass[2], clamp(h / (th.hill + 0.5), 0, 1) * 0.6);
+    const dn = this.noise2(_p.x * 2.2 - n * 3, _p.y * 2.2 + 7, _p.z * 2.2);
+    if (dn > 0.3) out.lerp(th.dirt, smoothstep(0.3, 0.55, dn) * 0.6);
+    out.lerp(th.dirt, (1 - smoothstep(HALF_W - 0.1, HALF_W + 1.5, info.dist)) * 0.85);
+    if (info.rocky > 0) out.lerp(ROCK, info.rocky * 0.85);
+    if (info.pond > 0) out.lerp(SAND, smoothstep(0.0, 0.45, info.pond));
+    out.lerp(CAP_GRASS, 1 - info.edge);
+    return out;
+  }
+
+  terrainMesh(n, phiA, phiB) {
+    const nI = 16, nJ = 60;
+    const pos = new Float32Array((nI + 1) * (nJ + 1) * 3);
+    const col = new Float32Array((nI + 1) * (nJ + 1) * 3);
+    const info = {};
+    let w = 0;
+    for (let i = 0; i <= nI; i++) {
+      const phi = phiA + ((phiB - phiA) * i) / nI;
+      for (let j = 0; j <= nJ; j++) {
+        const psi = -PSI_BAND + (2 * PSI_BAND * j) / nJ;
+        const h = this.height(n, phi, psi, info);
+        pointAt(phi, psi, _q).multiplyScalar(R + h);
+        this.terrainColor(n, phi, psi, h, info, _c);
+        pos[w] = _q.x; pos[w + 1] = _q.y; pos[w + 2] = _q.z;
+        col[w] = _c.r; col[w + 1] = _c.g; col[w + 2] = _c.b;
+        w += 3;
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(gridIndices(nI, nJ, false));
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, this.mats.terrain);
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  // ---- static parts: underlay sphere, mountain cap, lake cap
+  capHeight(sign, phi, psi) {
+    const a = Math.abs(psi);
+    pointAt(phi, psi, _p);
+    const nz = this.noise(_p.x * 3 + 40, _p.y * 3, _p.z * 3);
+    const t = smoothstep(PSI_BAND, PSI_BAND + 0.18, a);
+    if (sign > 0) {
+      const k = smoothstep(PSI_BAND + 0.12, Math.PI / 2, a);
+      return t * (0.6 + 0.5 * nz) + Math.pow(k, 1.7) * (7.5 + 2.5 * nz) + k * 1.2 * this.noise(_p.x * 9, _p.y * 9 + 3, _p.z * 9);
+    }
+    const k = smoothstep(PSI_BAND + 0.22, PSI_BAND + 0.4, a);
+    return t * (0.5 + 0.4 * nz) * (1 - k) - 1.5 * k;
+  }
+
+  capColor(sign, phi, psi, h, out) {
+    pointAt(phi, psi, _p);
+    const nv = this.noise2(_p.x * 6 + 20, _p.y * 6, _p.z * 6);
+    out.copy(CAP_GRASS).lerp(C('#5b9a40'), clamp(0.5 + nv, 0, 1));
+    if (sign > 0) {
+      out.lerp(ROCK, smoothstep(1.6 + nv, 3.2 + nv, h));
+      out.lerp(SNOW, smoothstep(5.9, 6.6, h + nv * 0.6));
+    } else {
+      out.lerp(SAND, smoothstep(0.25, -0.15, h));
+      out.lerp(C('#c6b07e'), smoothstep(-0.6, -1.2, h));
+    }
+    return out;
+  }
+
+  buildStatic() {
+    const g = new THREE.Group();
+    // inner ball that fills any gaps; kept below the pond floors and the pipe trench
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(R - 1.0, 48, 24), this.mats.under));
+    const rnd = mulberry32(77);
+    const deco = [];
+    for (const sign of [1, -1]) {
+      const nI = 180, nJ = 26;
+      const pos = new Float32Array((nI + 1) * (nJ + 1) * 3);
+      const col = new Float32Array((nI + 1) * (nJ + 1) * 3);
+      let w = 0;
+      for (let i = 0; i <= nI; i++) {
+        const phi = (TAU * i) / nI;
+        for (let j = 0; j <= nJ; j++) {
+          const t = j / nJ;
+          const psi = sign > 0 ? lerp(PSI_BAND, Math.PI / 2, t) : lerp(-Math.PI / 2, -PSI_BAND, t);
+          const h = this.capHeight(sign, phi, psi);
+          pointAt(phi, psi, _q).multiplyScalar(R + h);
+          this.capColor(sign, phi, psi, h, _c);
+          pos[w] = _q.x; pos[w + 1] = _q.y; pos[w + 2] = _q.z;
+          col[w] = _c.r; col[w + 1] = _c.g; col[w + 2] = _c.b;
+          w += 3;
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.setIndex(gridIndices(nI, nJ, false));
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, this.mats.terrain);
+      mesh.receiveShadow = true;
+      g.add(mesh);
+
+      // props on the caps
+      const count = sign > 0 ? 70 : 60;
+      for (let i = 0; i < count; i++) {
+        const phi = rnd() * TAU;
+        const a = lerp(PSI_BAND + 0.06, Math.PI / 2 - 0.05, Math.sqrt(rnd()));
+        const psi = sign * a;
+        const h = this.capHeight(sign, phi, psi);
+        let geo2;
+        if (sign > 0) {
+          if (h > 4.5) continue;
+          geo2 = rnd() < 0.7 ? Props.pine(rnd, ['#3d7440', '#467d45', '#356b3a']) : Props.rock(rnd);
+        } else {
+          if (h < -0.9) continue;
+          if (h < -0.2) geo2 = Props.reed(rnd);
+          else geo2 = rnd() < 0.5 ? Props.roundTree(rnd, ['#4f9a3a', '#5fae45', '#79bf4c']) : Props.bush(rnd, ['#4f9a3a', '#6aa84a']);
+        }
+        pointAt(phi, psi, _q);
+        geo2.applyMatrix4(placeMatrix(_q, h - 0.05, rnd() * TAU, 0.85 + rnd() * 0.4, _m));
+        deco.push(geo2);
+      }
+    }
+    // a little dock on the lake
+    {
+      const phi = 0.4, psiEdge = -(PSI_BAND + 0.3);
+      for (let i = 0; i < 6; i++) {
+        const psi = psiEdge - i * 0.05;
+        const plank = Props.paint(new THREE.BoxGeometry(1.1, 0.08, 0.95), '#a0703f', rnd, 0.1);
+        pointAt(phi, psi, _q);
+        plank.applyMatrix4(placeMatrix(_q, -0.25, 0.0, 1, _m));
+        deco.push(plank);
+      }
+    }
+    const decoMesh = new THREE.Mesh(this.finalize(deco), this.mats.deco);
+    decoMesh.castShadow = true;
+    decoMesh.receiveShadow = true;
+    g.add(decoMesh);
+
+    const lakeTheta = Math.PI / 2 - (PSI_BAND + 0.33);
+    const water = new THREE.SphereGeometry(R - 0.6, 48, 6, 0, TAU, 0, lakeTheta);
+    water.rotateZ(Math.PI / 2);
+    const wm = new THREE.Mesh(water, this.mats.water);
+    wm.receiveShadow = true;
+    g.add(wm);
+    this.group.add(g);
+  }
+
+  finalize(list) {
+    const geo = mergeGeometries(list, false);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  // ---- one wedge of one lap
+  buildChunk(n, k) {
+    const g = new THREE.Group();
+    g.name = `chunk-${n}-${k}`;
+    const phiA = TAU * n + k * DPHI;
+    const phiB = phiA + DPHI;
+    const sA = sAtPhi(phiA);
+    const sB = sAtPhi(phiB);
+    const rnd = mulberry32(1000 + n * 97 + k * 13);
+
+    g.add(this.terrainMesh(n, phiA, phiB));
+
+    const road = this.roadGeometry(sA, sB);
+    if (road) {
+      const m = new THREE.Mesh(road, this.mats.road);
+      m.receiveShadow = true;
+      m.castShadow = true;
+      g.add(m);
+    }
+    const metal = this.railGeometry(sA, sB);
+    if (metal) {
+      const m = new THREE.Mesh(metal, this.mats.metal);
+      m.castShadow = true;
+      g.add(m);
+    }
+
+    const deco = [];
+    if (n === 2) this.tubeParts(sA, sB, g, deco);
+    this.decorate(n, phiA, phiB, sA, sB, rnd, deco);
+    if (deco.length) {
+      const m = new THREE.Mesh(this.finalize(deco), this.mats.deco);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      g.add(m);
+    }
+
+    for (const pd of this.ponds[n]) {
+      if (pd.phi < phiA || pd.phi >= phiB) continue;
+      const w = new THREE.SphereGeometry(R - 0.5, 28, 3, 0, TAU, 0, (pd.r + 0.25) / R);
+      w.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), pd.dir));
+      const wm = new THREE.Mesh(w, this.mats.water);
+      wm.receiveShadow = true;
+      g.add(wm);
+    }
+    return g;
+  }
+
+  roadGeometry(sA, sB) {
+    const pieces = [];
+    if (sB <= tube.s0 || sA >= tube.s1) pieces.push([sA, sB]);
+    else {
+      if (sA < tube.s0) pieces.push([sA, tube.s0]);
+      if (sB > tube.s1) pieces.push([tube.s1, sB]);
+    }
+    if (!pieces.length) return null;
+    // enough columns across that the flat strips follow the planet's curve
+    const us = [-HALF_W, -HALF_W, -HALF_W + 0.22, -1.6, -0.8, 0, 0.8, 1.6, HALF_W - 0.22, HALF_W, HALF_W];
+    const NC = us.length;
+    const wall = C('#9d968b'), curb = C('#bab3a7'), top = C('#ffffff'), wood = C('#d6a468'), paint = C('#f07a3c');
+    const geos = [];
+    const f = this.frame;
+    for (const [a, b] of pieces) {
+      const ss = samplesFor(a, b, 0.25);
+      const pos = [], uv = [], col = [];
+      for (const s of ss) {
+        frameAt(s, f);
+        const gr = groundAt(s, this.ground);
+        const feat = gr.feature;
+        const topH = gr.h + 0.03;
+        const surf = feat ? (feat.big ? paint : (feat.type === 'rollers' ? top : wood)) : top;
+        for (let c = 0; c < NC; c++) {
+          const isWall = c === 0 || c === NC - 1;
+          const h = isWall ? -0.6 : topH;
+          surfacePoint(f, us[c], h, _q);
+          pos.push(_q.x, _q.y, _q.z);
+          if (isWall) uv.push(s / 3, h * 0.5);
+          else uv.push(s / 3, (us[c] + HALF_W) / (2 * HALF_W));
+          const cc = isWall ? wall : (c === 1 || c === NC - 2) ? curb : surf;
+          col.push(cc.r, cc.g, cc.b);
+        }
+      }
+      const idx = [];
+      for (let i = 0; i < ss.length - 1; i++) {
+        for (let c = 0; c < NC - 1; c++) {
+          const A = i * NC + c, B = A + 1, Cc = A + NC, D = Cc + 1;
+          idx.push(A, B, Cc, B, D, Cc);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      geo.setIndex(idx);
+      geos.push(geo);
+    }
+    const geo = geos.length === 1 ? geos[0] : mergeGeometries(geos, false);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  railGeometry(sA, sB) {
+    const geos = [];
+    const f = this.frame;
+    const RING = 6, RR = 0.04;
+    for (const r of rails) {
+      const a = Math.max(sA, r.s0), b = Math.min(sB, r.s1);
+      if (b <= a) continue;
+      const ss = samplesFor(a, b, 0.3);
+      const pos = [];
+      for (const s of ss) {
+        frameAt(s, f);
+        const gh = groundAt(s, this.ground).h;
+        surfacePoint(f, r.u, gh + r.h, _q);
+        const up = _p.copy(_q).normalize();
+        for (let j = 0; j <= RING; j++) {
+          const be = (j / RING) * TAU;
+          pos.push(
+            _q.x + (Math.cos(be) * up.x + Math.sin(be) * f.Rt.x) * RR,
+            _q.y + (Math.cos(be) * up.y + Math.sin(be) * f.Rt.y) * RR,
+            _q.z + (Math.cos(be) * up.z + Math.sin(be) * f.Rt.z) * RR,
+          );
+        }
+      }
+      const bar = new THREE.BufferGeometry();
+      bar.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      bar.setIndex(gridIndices(ss.length - 1, RING, false));
+      bar.computeVertexNormals();
+      geos.push(bar);
+      for (let ps = r.s0; ps <= r.s1 + 1e-6; ps += Math.min(1.6, (r.s1 - r.s0) / 2)) {
+        if (ps < a || ps >= b + 1e-6) continue;
+        frameAt(ps, f);
+        const gh = groundAt(ps, this.ground).h;
+        const post = new THREE.BoxGeometry(0.06, r.h, 0.06);
+        post.deleteAttribute('uv');
+        post.translate(0, r.h / 2, 0);
+        post.applyMatrix4(roadMatrix(f, r.u, gh, false, _m));
+        geos.push(post);
+      }
+    }
+    if (!geos.length) return null;
+    return mergeGeometries(geos, false);
+  }
+
+  tubeParts(sA, sB, g, deco) {
+    const a = Math.max(sA, tube.s0), b = Math.min(sB, tube.s1);
+    if (b - a < 1e-3) return;
+    const ss = samplesFor(a, b, 0.5);
+    const RS = 32;
+    const f = this.frame;
+    const ctr = new THREE.Vector3(), nrm = new THREE.Vector3();
+    const inPos = [], inUv = [], inCol = [], outPos = [], outUv = [];
+    const base = C('#ffffff'), wet = C('#6f7d70'), soot = C('#8c8780');
+    for (const s of ss) {
+      frameAt(s, f);
+      ctr.copy(f.P).multiplyScalar(R + 0.03 + TUBE_R);
+      for (let j = 0; j <= RS; j++) {
+        const al = (j / RS) * TAU;
+        nrm.copy(f.P).multiplyScalar(-Math.cos(al)).addScaledVector(f.Rt, Math.sin(al));
+        inPos.push(ctr.x + nrm.x * TUBE_R, ctr.y + nrm.y * TUBE_R, ctr.z + nrm.z * TUBE_R);
+        outPos.push(ctr.x + nrm.x * (TUBE_R + 0.28), ctr.y + nrm.y * (TUBE_R + 0.28), ctr.z + nrm.z * (TUBE_R + 0.28));
+        inUv.push(s / 2.4, (j / RS) * 7);
+        outUv.push(s / 2.4, (j / RS) * 7);
+        const ang = Math.abs(((al + Math.PI) % TAU) - Math.PI); // 0 at the floor, PI at the top
+        _c.copy(base).lerp(wet, smoothstep(0.55, 0.12, ang)).lerp(soot, smoothstep(2.3, 3.0, ang) * 0.6);
+        inCol.push(_c.r, _c.g, _c.b);
+      }
+    }
+    const inner = new THREE.BufferGeometry();
+    inner.setAttribute('position', new THREE.Float32BufferAttribute(inPos, 3));
+    inner.setAttribute('uv', new THREE.Float32BufferAttribute(inUv, 2));
+    inner.setAttribute('color', new THREE.Float32BufferAttribute(inCol, 3));
+    inner.setIndex(gridIndices(ss.length - 1, RS, false));
+    inner.computeVertexNormals();
+    const im = new THREE.Mesh(inner, this.mats.tubeIn);
+    im.receiveShadow = true;
+    g.add(im);
+
+    const outer = new THREE.BufferGeometry();
+    outer.setAttribute('position', new THREE.Float32BufferAttribute(outPos, 3));
+    outer.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
+    outer.setIndex(gridIndices(ss.length - 1, RS, true));
+    outer.computeVertexNormals();
+    const om = new THREE.Mesh(outer, this.mats.tubeOut);
+    om.castShadow = true;
+    om.receiveShadow = true;
+    g.add(om);
+
+    // ceiling lamps
+    const lamps = [];
+    for (const ls of this.lampS) {
+      if (ls < a || ls >= b) continue;
+      frameAt(ls, f);
+      const box = new THREE.BoxGeometry(0.7, 0.09, 0.26);
+      box.deleteAttribute('uv');
+      box.applyMatrix4(roadMatrix(f, 0, 0.03 + 2 * TUBE_R - 0.05, false, _m));
+      lamps.push(box);
+    }
+    if (lamps.length) g.add(new THREE.Mesh(mergeGeometries(lamps, false), this.mats.lamp));
+
+    // graffiti on the walls
+    let gi = 0;
+    for (let gs = tube.s0 + 9; gs < tube.s1 - 8; gs += 11, gi++) {
+      if (gs < a || gs >= b) continue;
+      const side = gi % 2 === 0 ? 1 : -1;
+      g.add(this.graffitiPatch(gs, side, this.graffiti[gi % this.graffiti.length]));
+    }
+
+    if (a === tube.s0) {
+      this.headwall(tube.s0, 1, deco);
+      this.tubeRim(tube.s0, 1, deco);
+    }
+    if (b === tube.s1) {
+      this.headwall(tube.s1, -1, deco);
+      this.tubeRim(tube.s1, -1, deco);
+    }
+  }
+
+  // Closes the gap between the pipe's inner and outer skins at an open end.
+  tubeRim(s, dir, deco) {
+    const f = frameAt(s, this.frame);
+    const ring = new THREE.RingGeometry(TUBE_R - 0.005, TUBE_R + 0.36, 40, 1);
+    const z = f.T.clone().multiplyScalar(-dir);
+    const x = f.Rt.clone().multiplyScalar(dir);
+    _m.makeBasis(x, f.P, z);
+    const c = f.P.clone().multiplyScalar(R + 0.03 + TUBE_R);
+    _m.setPosition(c);
+    ring.applyMatrix4(_m);
+    deco.push(Props.paint(ring, '#a9a297'));
+  }
+
+  graffitiPatch(sc, side, mat) {
+    const nI = 10, nJ = 8, len = 4.6, span = 0.8, mid = 1.28;
+    const f = this.frame;
+    const pos = [], uv = [];
+    const ctr = new THREE.Vector3(), nrm = new THREE.Vector3();
+    for (let i = 0; i <= nI; i++) {
+      const s = sc - len / 2 + (len * i) / nI;
+      frameAt(s, f);
+      ctr.copy(f.P).multiplyScalar(R + 0.03 + TUBE_R);
+      for (let j = 0; j <= nJ; j++) {
+        const al = side * (mid - span / 2 + (span * j) / nJ);
+        nrm.copy(f.P).multiplyScalar(-Math.cos(al)).addScaledVector(f.Rt, Math.sin(al));
+        const r = TUBE_R - 0.02;
+        pos.push(ctr.x + nrm.x * r, ctr.y + nrm.y * r, ctr.z + nrm.z * r);
+        uv.push(side > 0 ? 1 - i / nI : i / nI, j / nJ);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(gridIndices(nI, nJ, side < 0));
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, mat);
+  }
+
+  // Concrete wall with a round hole where the pipe meets the open air.
+  headwall(s, dir, deco) {
+    const shape = new THREE.Shape();
+    shape.moveTo(-5.2, -1.6);
+    shape.lineTo(5.2, -1.6);
+    shape.lineTo(5.2, 7.3);
+    shape.lineTo(-5.2, 7.3);
+    shape.lineTo(-5.2, -1.6);
+    const hole = new THREE.Path();
+    hole.absarc(0, TUBE_R + 0.03, TUBE_R + 0.29, 0, TAU, false);
+    shape.holes.push(hole);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.8, bevelEnabled: false, curveSegments: 40 });
+    const f = frameAt(s, this.frame);
+    const y = f.P.clone();
+    const z = f.T.clone().multiplyScalar(dir);
+    const x = new THREE.Vector3().crossVectors(y, z);
+    _m.makeBasis(x, y, z);
+    _m.setPosition(f.P.x * R, f.P.y * R, f.P.z * R);
+    geo.applyMatrix4(_m);
+    deco.push(Props.paint(geo, '#bdb6a9', mulberry32(9), 0.04));
+    // a darker cap stone along the top
+    const capStone = new THREE.BoxGeometry(10.8, 0.35, 1.1);
+    capStone.translate(0, 7.45, 0.4);
+    capStone.applyMatrix4(_m);
+    deco.push(Props.paint(capStone, '#9f988c'));
+  }
+
+  decorate(n, phiA, phiB, sA, sB, rnd, out) {
+    const th = THEMES[n];
+    const maxPsi = PSI_BAND - 0.06;
+    const area = R * R * (phiB - phiA) * 2 * Math.sin(maxPsi);
+    const info = {};
+    for (const [type, density] of th.props) {
+      const count = Math.round(area * density * (0.7 + rnd() * 0.6));
+      for (let i = 0; i < count; i++) {
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const phi = phiA + rnd() * (phiB - phiA);
+          const psi = Math.asin((rnd() * 2 - 1) * Math.sin(maxPsi));
+          const dist = Math.abs(psi - psiOf(phi)) * R;
+          const clear = CLEAR[type] ?? 1.5;
+          if (dist < HALF_W + clear) continue;
+          if (n === 2) {
+            const s = sAtPhi(phi);
+            if (s > tube.s0 - 9 && s < tube.s1 + 7 && dist < TUBE_R + 1.2 + clear) continue;
+            if ((Math.abs(s - tube.s0) < 3 || Math.abs(s - tube.s1) < 3) && dist < 6.5) continue;
+          }
+          pointAt(phi, psi, _q);
+          const dir = _q.clone();
+          if (this.ponds[n].some((pd) => dir.angleTo(pd.dir) * R < pd.r + 0.8)) continue;
+          const h = this.height(n, phi, psi, info);
+          const geo = this.prop(type, rnd, th);
+          geo.applyMatrix4(placeMatrix(dir, h - 0.04, rnd() * TAU, 0.8 + rnd() * 0.45, _m));
+          out.push(geo);
+          break;
+        }
+      }
+    }
+    // reeds round the ponds
+    for (const pd of this.ponds[n]) {
+      if (pd.phi < phiA || pd.phi >= phiB) continue;
+      for (let i = 0; i < 10; i++) {
+        const ang = rnd() * TAU;
+        const d = (pd.r + 0.1 + rnd() * 0.6) / R;
+        _ref.set(0, 1, 0);
+        const t = new THREE.Vector3().crossVectors(_ref, pd.dir).normalize();
+        const b = new THREE.Vector3().crossVectors(pd.dir, t);
+        const dir = pd.dir.clone().multiplyScalar(Math.cos(d))
+          .addScaledVector(t, Math.sin(d) * Math.cos(ang)).addScaledVector(b, Math.sin(d) * Math.sin(ang)).normalize();
+        const geo = Props.reed(rnd);
+        geo.applyMatrix4(placeMatrix(dir, -0.5, rnd() * TAU, 1, _m));
+        out.push(geo);
+      }
+    }
+    // roadside bits
+    const f = this.frame;
+    for (const ft of features) {
+      if (ft.s0 - 1.2 < sA || ft.s0 - 1.2 >= sB || ft.type === 'rollers') continue;
+      frameAt(ft.s0 - 1.2, f);
+      for (const side of [-1, 1]) {
+        const geo = Props.trafficCone();
+        geo.applyMatrix4(roadMatrix(f, side * (HALF_W + 0.45), -0.05, false, _m));
+        out.push(geo);
+      }
+    }
+    if (n === 0) {
+      for (let s = laps[0].start + 22; s < laps[0].start + laps[0].len; s += 31) {
+        if (s < sA || s >= sB) continue;
+        frameAt(s, f);
+        const side = Math.round(s) % 2 ? 1 : -1;
+        const geo = Props.bench();
+        geo.applyMatrix4(roadMatrix(f, side * (HALF_W + 1.5), -0.05, side > 0, _m));
+        out.push(geo);
+      }
+    }
+    if (n === 2) {
+      const ss = tube.s0 - 11;
+      if (ss >= sA && ss < sB) {
+        frameAt(ss, f);
+        const geo = Props.sign('#ffcf33');
+        geo.applyMatrix4(roadMatrix(f, HALF_W + 0.9, -0.05, false, _m));
+        out.push(geo);
+      }
+      for (const [ds, u] of [[5, -HALF_W - 1.0], [5.6, -HALF_W - 1.7], [9, HALF_W + 1.2]]) {
+        const bs = tube.s1 + ds;
+        if (bs < sA || bs >= sB) continue;
+        frameAt(bs, f);
+        const geo = Props.barrel(rnd);
+        geo.applyMatrix4(roadMatrix(f, u, -0.05, false, _m));
+        out.push(geo);
+      }
+    }
+  }
+
+  prop(type, rnd, th) {
+    switch (type) {
+      case 'roundTree': return Props.roundTree(rnd, th.leaves);
+      case 'birch': return Props.birch(rnd, th.leaves);
+      case 'pine': return Props.pine(rnd, th.leaves);
+      case 'bush': return Props.bush(rnd, th.leaves);
+      case 'flower': return Props.flower(rnd);
+      case 'rock': return Props.rock(rnd);
+      case 'boulder': return Props.boulder(rnd);
+      case 'pumpkin': return Props.pumpkin(rnd);
+      case 'hayBale': return Props.hayBale(rnd);
+      case 'leafPile': return Props.leafPile(rnd, th.leaves);
+      case 'barrel': return Props.barrel(rnd);
+      default: return Props.rock(rnd);
+    }
+  }
+}

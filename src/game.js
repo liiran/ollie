@@ -915,6 +915,7 @@ export class Game {
       air: airAmt,
       land: this.landT,
       time: this.time,
+      speed: this.v,
       lamp,
     });
     if (this.bailT > 0) {

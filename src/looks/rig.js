@@ -272,55 +272,66 @@ export class LookSkater {
   // in the body's frame (gravity is the skater's down; a jump or the body moving leaves the tip
   // behind for a moment). The cord is kept out of the sweater and shoulders (torsoBounds), so it
   // drapes over them. When the clock jumps (a page sets a pose) it starts again, hanging still.
+  // The cords hang straight down and only sway a little: a soft breeze that grows with speed,
+  // plus a small lag behind the head's own motion. No free pendulum, so nothing can build up
+  // or jitter; the result is smoothed over about a tenth of a second and kept out of the sweater.
   swingHangers(p) {
     const H = this.hangers;
     const dt = H.t === null ? -1 : p.time - H.t;
+    // the game's clock steps at 120 Hz, so a fast screen can draw twice in one step: nothing to do
+    if (dt === 0) return;
     H.t = p.time;
     const restart = !(dt > 0 && dt < 0.1);
     this.spinner.updateMatrix(); this.body.updateMatrix(); this.head.updateMatrix(); this.torso.updateMatrix();
-    // the skater's down, and the root's own climb or fall (a jump), in the body's frame
+    // the skater's down in the body's frame
     const qb = _q1.copy(this.spinner.quaternion).multiply(this.body.quaternion).invert();
     const down = _v1.set(0, -1, 0).applyQuaternion(qb);
-    const rootUp = _v2.set(0, 1, 0).applyQuaternion(this.root.quaternion);
-    const climb = H.rootPrev ? _v3.copy(this.root.position).sub(H.rootPrev).dot(rootUp) : 0;
-    H.rootPrev = (H.rootPrev || new THREE.Vector3()).copy(this.root.position);
-    const lift = _v4.set(0, Math.abs(climb) < 0.5 ? climb : 0, 0).applyQuaternion(qb);
+    const breeze = Math.min(1, Math.abs(p.speed ?? 4) / 10); // 0 standing still, 1 at a fast roll
+    const ease = restart ? 1 : 1 - Math.exp(-dt * 10);
     const toTorso = _m4.copy(this.torso.matrix).invert(), fromTorso = this.torso.matrix;
     const headRotInv = _q2.copy(this.head.quaternion).invert();
     const pa = H.mesh.geometry.attributes.position, na = H.mesh.geometry.attributes.normal;
-    for (const c of H.list) {
+    H.list.forEach((c, n) => {
       const piv = _v5.copy(c.at).applyMatrix4(this.head.matrix);
-      if (restart || !c.live) {
-        c.tip.copy(piv).addScaledVector(down, c.len);
-        c.prev.copy(c.tip);
-        c.live = true;
-      } else {
-        const vel = _v6.copy(c.tip).sub(c.prev).multiplyScalar(0.9);
-        c.prev.copy(c.tip);
-        c.tip.add(vel).addScaledVector(down, 9.8 * dt * dt).sub(lift);
-      }
-      // keep the length, then keep it out of the sweater (a few passes)
-      for (let k = 0; k < 8; k++) {
-        c.tip.sub(piv).setLength(c.len).add(piv);
+      // the head's velocity, smoothed, so the cord trails a touch behind quick moves
+      if (!c.vel) { c.vel = new THREE.Vector3(); c.prevPiv = new THREE.Vector3(); }
+      if (restart || !c.live) c.vel.set(0, 0, 0);
+      else c.vel.lerp(_v2.copy(piv).sub(c.prevPiv).divideScalar(dt), 1 - Math.exp(-dt * 6));
+      c.prevPiv.copy(piv);
+      // where it wants to point: down, nudged back against the head's motion and by the breeze
+      const t = p.time, ph = n * 2.1;
+      const want = _v3.copy(down).addScaledVector(c.vel, -0.12);
+      want.x += breeze * 0.07 * Math.sin(t * 4.3 + ph);
+      want.z += breeze * 0.07 * Math.sin(t * 3.1 + ph * 1.7);
+      // never more than about 17 degrees from hanging straight down
+      const off = _v4.copy(want).sub(down).projectOnPlane(down);
+      if (off.length() > 0.3) off.setLength(0.3);
+      // the goal is kept out of the sweater first, and only then smoothed toward: pushing the
+      // smoothed cord out every frame while the smoothing pulls it back in is what jitters
+      const goal = c.goal || (c.goal = new THREE.Vector3());
+      goal.copy(down).add(off).setLength(c.len).add(piv);
+      for (let k = 0; k < 4; k++) {
+        goal.sub(piv).setLength(c.len).add(piv);
         if (H.bounds) {
           for (const f of [0.2, 0.4, 0.6, 0.8, 1]) {
-            const q = _v6.copy(c.tip).sub(piv).multiplyScalar(f).add(piv).applyMatrix4(toTorso);
-            // a point of the cord inside: point the cord through where that point was pushed to
-            if (pushOut(q, H.bounds)) c.tip.copy(q.applyMatrix4(fromTorso).sub(piv).setLength(c.len).add(piv));
+            const q = _v6.copy(goal).sub(piv).multiplyScalar(f).add(piv).applyMatrix4(toTorso);
+            if (pushOut(q, H.bounds)) goal.copy(q.applyMatrix4(fromTorso).sub(piv).setLength(c.len).add(piv));
           }
         }
       }
       // still through the sweater (pressed in from two sides at once, as when lying on the road):
       // swing it step by step toward pointing straight away from the body until it is clear
-      if (H.bounds && cordInside(c, piv, toTorso, H.bounds)) {
+      if (H.bounds && cordInside({ tip: goal, len: c.len }, piv, toTorso, H.bounds)) {
         const away = _v6.copy(piv).applyMatrix4(toTorso).setY(0).normalize().transformDirection(fromTorso);
-        const start = _v7.copy(c.tip).sub(piv).normalize();
+        const start = _v7.copy(goal).sub(piv).normalize();
         for (let s = 0.1; s <= 1.001; s += 0.1) {
-          c.tip.copy(start).lerp(away, s).setLength(c.len).add(piv);
-          if (!cordInside(c, piv, toTorso, H.bounds)) break;
+          goal.copy(start).lerp(away, s).setLength(c.len).add(piv);
+          if (!cordInside({ tip: goal, len: c.len }, piv, toTorso, H.bounds)) break;
         }
-        c.prev.copy(c.tip);
       }
+      if (restart || !c.live) c.tip.copy(goal);
+      else c.tip.lerp(goal, ease).sub(piv).setLength(c.len).add(piv);
+      c.live = true;
       // turn the cord (it hangs down -Y from its pivot in the head's frame) toward its tip
       const dir = _v6.copy(c.tip).sub(piv).normalize().applyQuaternion(headRotInv);
       const q = _q3.setFromUnitVectors(_v7.set(0, -1, 0), dir);
@@ -330,7 +341,7 @@ export class LookSkater {
         _v7.set(H.restN[i * 3], H.restN[i * 3 + 1], H.restN[i * 3 + 2]).applyQuaternion(q);
         na.setXYZ(i, _v7.x, _v7.y, _v7.z);
       }
-    }
+    });
     pa.needsUpdate = true;
     na.needsUpdate = true;
   }
@@ -339,7 +350,7 @@ export class LookSkater {
     for (const w of this.wheels) w.rotation.x -= dist / 0.028;
   }
 
-  // p: { crouch, turn, pushPhase, pitch, roll, yaw, lift, tuck, arms, air, land, time, lamp }
+  // p: { crouch, turn, pushPhase, pitch, roll, yaw, lift, tuck, arms, air, land, time, speed, lamp }
   pose(p) {
     const j = this.j, d = this.d;
     const beta = p.turn * 1.2;

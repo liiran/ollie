@@ -1,11 +1,13 @@
-// skaters.html (8 body builds in today's outfit) and skaters-outfits.html (8 outfits): every look riding in place, one WebGL renderer drawing each card through a
+// skaters.html (8 character models), skaters-builds.html (8 body builds) and skaters-outfits.html (8 outfits): every look riding in place, one WebGL renderer drawing each card through a
 // scissor viewport. The ride is driven with the same pose numbers game.js sends the skater.
 import * as THREE from 'three';
 import { LookSkater } from './rig.js';
 import { LOOKS as OUTFITS } from './index.js';
 import { BUILDS } from './builds.js';
+import { MODELS } from './models/index.js';
 
-const LOOKS = document.body.dataset.set === 'outfits' ? OUTFITS : BUILDS;
+const SETS = { outfits: OUTFITS, builds: BUILDS, models: MODELS };
+const LOOKS = SETS[document.body.dataset.set] || MODELS;
 
 const TAU = Math.PI * 2;
 const G = 20;            // game.js gravity
@@ -316,4 +318,12 @@ window.__skaters = {
   setYaw(a) { for (const c of cards) c.yaw = a; render(); },
   pause(b = true) { paused = b; },
   ride,
+  // draw calls each skater adds to one pass (one per visible mesh, board included)
+  calls() {
+    return cards.map((c) => {
+      let n = 0;
+      c.sk.root.traverseVisible((o) => { if (o.isMesh) n++; });
+      return n;
+    });
+  },
 };

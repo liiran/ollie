@@ -7,6 +7,7 @@
 // Regular stance: left foot at the nose, body facing +X (the toe side).
 import * as THREE from 'three';
 import * as P from './parts.js';
+import { makeMaterials } from './style.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -48,12 +49,25 @@ function ik(hip, target, pole, L1, L2, knee, end) {
 }
 
 // Limb meshes are built hanging down (start joint at +Y), so turning DOWN onto the bone is a
-// small turn for legs and arms and never flips.
-const _bd = new THREE.Vector3();
-function placeBone(mesh, a, b) {
+// small turn for legs and arms and never flips. Then the limb is twisted round the bone so one of
+// its sides follows the body: a side pocket stays on the side and a thumb stays in front while the
+// body turns to push. Arms turn their +X toward the front (F); legs turn their +Z toward the
+// body's side (S), which stays square to the thigh even in a tuck, when the thigh points forward.
+const _bd = new THREE.Vector3(), _tw = new THREE.Vector3(), _xa = new THREE.Vector3(), _cr = new THREE.Vector3();
+const _qt = new THREE.Quaternion();
+function placeBone(mesh, a, b, ref, axis = 'x') {
   mesh.position.addVectors(a, b).multiplyScalar(0.5);
   _bd.subVectors(b, a);
-  if (_bd.lengthSq() > 1e-8) mesh.quaternion.setFromUnitVectors(DOWN, _bd.normalize());
+  if (_bd.lengthSq() < 1e-8) return;
+  _bd.normalize();
+  mesh.quaternion.setFromUnitVectors(DOWN, _bd);
+  _tw.copy(ref).addScaledVector(_bd, -ref.dot(_bd));
+  if (_tw.lengthSq() < 1e-4) return;
+  _tw.normalize();
+  if (axis === 'x') _xa.set(1, 0, 0); else _xa.set(0, 0, 1);
+  _xa.applyQuaternion(mesh.quaternion);
+  const ang = Math.atan2(_cr.crossVectors(_xa, _tw).dot(_bd), _xa.dot(_tw));
+  mesh.quaternion.premultiply(_qt.setFromAxisAngle(_bd, ang));
 }
 
 // keyframes for the pushing foot: [phase, x, y, z]
@@ -103,15 +117,20 @@ export class LookSkater {
 
     this.body = new THREE.Group();
     this.spinner.add(this.body);
-    const flatShading = !!look.flat; // faceted, low-poly shading
-    const matte = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, flatShading });
-    const gloss = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, flatShading });
-    this.materials = { matte, gloss };
+    // one set of materials per look (style.js); look.flat is the older way to ask for facets
+    const mats = (this.materials = makeMaterials({ flat: !!look.flat, ...look.style }));
+    const { matte, gloss, outline } = mats;
     const mesh = (geos, mat = matte) => {
-      const m = new THREE.Mesh(Array.isArray(geos) ? P.merge(geos) : geos, mat);
+      const g = Array.isArray(geos) ? P.merge(geos) : geos;
+      const m = new THREE.Mesh(g, mat);
       m.castShadow = true;
+      // cel-shaded looks: a dark shell just outside the surface, seen from inside, draws the outline
+      if (outline) m.add(new THREE.Mesh(g, outline));
       return m;
     };
+    // a limb or shoe can differ left and right: { L: [...], R: [...] }
+    const sides = (x) => (Array.isArray(x) || x.isBufferGeometry ? { L: x, R: x } : x);
+    const geo = (x) => (Array.isArray(x) ? P.merge(x) : x);
 
     const parts = look.build({ d, P });
 
@@ -121,14 +140,12 @@ export class LookSkater {
     if (parts.torsoGloss && parts.torsoGloss.length) this.torso.add(mesh(parts.torsoGloss, gloss));
     this.body.add(this.torso);
 
-    const thigh = P.merge(parts.thigh), shin = P.merge(parts.shin);
-    const upper = P.merge(parts.upperArm), fore = P.merge(parts.foreArm);
-    this.thighL = mesh(thigh); this.thighR = mesh(thigh);
-    this.shinL = mesh(shin); this.shinR = mesh(shin);
-    this.upperArmL = mesh(upper); this.upperArmR = mesh(upper);
-    this.foreArmL = mesh(fore); this.foreArmR = mesh(fore);
-    const shoe = Array.isArray(parts.shoe) ? P.merge(parts.shoe) : parts.shoe;
-    this.footL = mesh(shoe); this.footR = mesh(shoe);
+    for (const [k, name] of [['thigh', 'thigh'], ['shin', 'shin'], ['upperArm', 'upperArm'], ['foreArm', 'foreArm'], ['shoe', 'foot']]) {
+      const s = sides(parts[k]);
+      const gl = geo(s.L), gr = s.R === s.L ? gl : geo(s.R);
+      this[name + 'L'] = mesh(gl);
+      this[name + 'R'] = mesh(gr);
+    }
     this.body.add(this.thighL, this.thighR, this.shinL, this.shinR, this.upperArmL, this.upperArmR,
       this.foreArmL, this.foreArmR, this.footL, this.footR);
 
@@ -155,7 +172,7 @@ export class LookSkater {
     // scratch
     this.j = {};
     for (const k of ['pelvis', 'chest', 'hipL', 'hipR', 'kneeL', 'kneeR', 'ankL', 'ankR', 'footL', 'footR',
-      'shL', 'shR', 'elL', 'elR', 'wrL', 'wrR', 'handTL', 'handTR', 'head', 'F', 'Lf', 'spine', 'tmp']) this.j[k] = v();
+      'shL', 'shR', 'elL', 'elR', 'wrL', 'wrR', 'handTL', 'handTR', 'head', 'F', 'Lf', 'S', 'spine', 'tmp']) this.j[k] = v();
   }
 
   spinWheels(dist) {
@@ -168,6 +185,7 @@ export class LookSkater {
     const beta = p.turn * 1.2;
     const F = j.F.set(Math.cos(beta), 0, -Math.sin(beta));
     const Lf = j.Lf.set(-Math.sin(beta), 0, -Math.cos(beta));
+    const S = j.S.copy(Lf).negate(); // legs: limb +Z here, so limb +X is the front of the leg
     const c = p.crouch;
     const bob = Math.sin(p.time * 2.3) * 0.008;
     const pushing = p.pushPhase > 0 ? Math.sin(Math.PI * Math.min(1, p.pushPhase / 0.6)) : 0;
@@ -190,10 +208,10 @@ export class LookSkater {
     ik(hipL, ankL, poleL, this.L1, this.L2, j.kneeL, ankL);
     const poleR = j.tmp.copy(F).addScaledVector(Lf, -0.3);
     ik(hipR, ankR, poleR, this.L1, this.L2, j.kneeR, ankR);
-    placeBone(this.thighL, hipL, j.kneeL);
-    placeBone(this.shinL, j.kneeL, ankL);
-    placeBone(this.thighR, hipR, j.kneeR);
-    placeBone(this.shinR, j.kneeR, ankR);
+    placeBone(this.thighL, hipL, j.kneeL, S, 'z');
+    placeBone(this.shinL, j.kneeL, ankL, S, 'z');
+    placeBone(this.thighR, hipR, j.kneeR, S, 'z');
+    placeBone(this.shinR, j.kneeR, ankR, S, 'z');
     this.footL.position.set(ankL.x, ankL.y - 0.07, ankL.z);
     this.footR.position.set(ankR.x, ankR.y - 0.07, ankR.z);
     this.footL.rotation.set(0, 0.45 + p.turn * 1.0, 0);
@@ -225,10 +243,10 @@ export class LookSkater {
     const elbowPole = j.tmp.copy(F).multiplyScalar(-1).addScaledVector(spine, -0.6);
     ik(shL, hl, elbowPole, this.A1, this.A2, j.elL, j.wrL);
     ik(shR, hr, elbowPole, this.A1, this.A2, j.elR, j.wrR);
-    placeBone(this.upperArmL, shL, j.elL);
-    placeBone(this.foreArmL, j.elL, j.wrL);
-    placeBone(this.upperArmR, shR, j.elR);
-    placeBone(this.foreArmR, j.elR, j.wrR);
+    placeBone(this.upperArmL, shL, j.elL, F);
+    placeBone(this.foreArmL, j.elL, j.wrL, F);
+    placeBone(this.upperArmR, shR, j.elR, F);
+    placeBone(this.foreArmR, j.elR, j.wrR, F);
 
     // head looks down the direction of travel
     const head = j.head.copy(chest).addScaledVector(spine, d.headOff);

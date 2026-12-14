@@ -18,18 +18,52 @@ const _m = new THREE.Matrix4();
 // non-indexed, no uvs, so anything merges with anything
 function prep(geo) {
   const g = geo.index ? geo.toNonIndexed() : geo;
-  for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'color') g.deleteAttribute(k);
+  for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'color' && k !== 'fab') g.deleteAttribute(k);
   return g;
 }
+
+// A colour is a hex string, or { c: hex, f: fabric } to draw a fabric pattern on it (style.js FAB).
+export const fab = (c, f) => ({ c, f });
+const hexOf = (color) => (typeof color === 'object' && color ? color.c : color);
+const fabOf = (color) => (typeof color === 'object' && color ? color.f || 0 : 0);
 
 export function paint(geo, color) {
   const g = prep(geo);
   const n = g.attributes.position.count;
-  _c.set(color);
-  const a = new Float32Array(n * 3);
+  _c.set(hexOf(color));
+  const a = new Float32Array(n * 3), f = new Float32Array(n).fill(fabOf(color));
   for (let i = 0; i < n; i++) { a[i * 3] = _c.r; a[i * 3 + 1] = _c.g; a[i * 3 + 2] = _c.b; }
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  g.setAttribute('fab', new THREE.BufferAttribute(f, 1));
   return g;
+}
+
+// low-poly look: each triangle a little lighter or darker
+export function jitter(geo, amt = 0.08, seed = 1) {
+  const c = geo.attributes.color;
+  let s = seed;
+  for (let i = 0; i < c.count; i += 3) {
+    s = (s * 16807) % 2147483647;
+    const k = 1 + amt * ((s / 2147483647) * 2 - 1);
+    for (let j = 0; j < 3; j++) c.setXYZ(i + j, c.getX(i + j) * k, c.getY(i + j) * k, c.getZ(i + j) * k);
+  }
+  return geo;
+}
+
+export const ico = (r, color, detail = 1) => paint(new THREE.IcosahedronGeometry(r, detail), color);
+
+// push the surface in and out with a smooth noise (fluffy poms, lumpy clay); keeps it watertight
+export function lumpy(geo, amp, freq, seed = 0) {
+  const p = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = Math.sin(v.x * freq + seed) * Math.sin(v.y * freq * 1.3 + seed * 2) * Math.sin(v.z * freq * 0.9 + seed * 3);
+    v.multiplyScalar(1 + amp * n);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 // move / turn a geometry: rot is Euler XYZ (radians), applied before the move
@@ -76,13 +110,15 @@ export { THREE };
 // A solid of revolution round +Y from rings [radius, y, colour] (bottom to top). sx scales the
 // X side and sz the Z side, so a torso can be wider than it is deep. Rings of radius 0 close it.
 export function solid(rings, { segs = 12, sx = 1, sz = 1 } = {}) {
-  const pos = [], col = [], idx = [];
+  const pos = [], col = [], fb = [], idx = [];
   for (const [r, y, color] of rings) {
-    _c.set(color);
+    _c.set(hexOf(color));
+    const f = fabOf(color);
     for (let k = 0; k < segs; k++) {
       const a = (k / segs) * TAU;
       pos.push(Math.cos(a) * r * sx, y, Math.sin(a) * r * sz);
       col.push(_c.r, _c.g, _c.b);
+      fb.push(f);
     }
   }
   for (let i = 0; i < rings.length - 1; i++) {
@@ -95,6 +131,7 @@ export function solid(rings, { segs = 12, sx = 1, sz = 1 } = {}) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('fab', new THREE.Float32BufferAttribute(fb, 1));
   g.setIndex(idx);
   g.computeVertexNormals();
   const n = g.attributes.normal;
@@ -104,6 +141,60 @@ export function solid(rings, { segs = 12, sx = 1, sz = 1 } = {}) {
     for (let k = 0; k < segs; k++) n.setXYZ(i * segs + k, 0, s, 0);
   });
   return prep(g);
+}
+
+// A loft: a tube through cross-sections that need not be round or centred, for real leg and
+// body shapes (a knee that juts forward, a calf that swells at the back, a boxy hoodie).
+// rings: [{ y, rx, rz, ox = 0, oz = 0, c }] bottom to top; rx is the half-width along X (the
+// front), rz along Z (the side); ox, oz shift the section. sq > 2 squares the corners (4 is
+// boxy). caps: round the bottom/top over this many extra rings (0 leaves it open; a ring with
+// rx = 0 closes it).
+export function loft(rings, { segs = 16, sq = 2, capBot = 0, capTop = 0, capH = 1 } = {}) {
+  const R = rings.map((r) => ({ ox: 0, oz: 0, ...r }));
+  const domeR = (r, up, n) => {
+    const out = [];
+    for (let i = 1; i <= n; i++) {
+      const a = (Math.PI / 2) * (i / n);
+      const k = i === n ? 0 : Math.cos(a);
+      out.push({ ...r, rx: r.rx * k, rz: r.rz * k, y: r.y + up * Math.min(r.rx, r.rz) * capH * Math.sin(a) });
+    }
+    return out;
+  };
+  let list = R;
+  if (capBot) list = [...domeR(R[0], -1, capBot).reverse(), ...list];
+  if (capTop) list = [...list, ...domeR(R[R.length - 1], 1, capTop)];
+  const e = 2 / sq;
+  const pos = [], col = [], fb = [], idx = [];
+  for (const r of list) {
+    _c.set(hexOf(r.c));
+    const f = fabOf(r.c);
+    for (let k = 0; k < segs; k++) {
+      const a = (k / segs) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+      pos.push(r.ox + r.rx * Math.sign(ca) * Math.abs(ca) ** e, r.y, r.oz + r.rz * Math.sign(sa) * Math.abs(sa) ** e);
+      col.push(_c.r, _c.g, _c.b);
+      fb.push(f);
+    }
+  }
+  for (let i = 0; i < list.length - 1; i++) {
+    for (let k = 0; k < segs; k++) {
+      const a = i * segs + k, b = i * segs + ((k + 1) % segs);
+      idx.push(a, a + segs, b, b, a + segs, b + segs);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('fab', new THREE.Float32BufferAttribute(fb, 1));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return prep(g);
+}
+
+// A loft along a bone (bone frame: start joint at +len/2, end at -len/2). prof: [t, rx, rz, ox,
+// oz, colour] with t = 0 at the start joint and 1 at the end. Rounded over the start and end.
+export function boneLoft(len, prof, opts = {}) {
+  const rings = prof.slice().reverse().map(([t, rx, rz, ox = 0, oz = 0, c]) => ({ y: len / 2 - t * len, rx, rz, ox, oz, c }));
+  return loft(rings, { capBot: 4, capTop: 4, ...opts });
 }
 
 // insert two rings at each cut so colour changes there with a sharp edge

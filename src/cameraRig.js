@@ -34,6 +34,7 @@ export class CameraRig {
     this.zoom = 1;
     this.dragAz = 0;
     this.dragEl = 0;
+    this.sway = 0; // the far view's slow sway right now (az, radians)
     this.e = 1;
     this.f = makeFrame();
     this.f2 = makeFrame();
@@ -63,13 +64,28 @@ export class CameraRig {
     });
     dom.addEventListener('pointermove', (e) => {
       if (!drag) return;
-      this.dragAz = clamp(this.dragAz - (e.clientX - drag.x) * 0.004, -0.6, 0.6);
       this.dragEl = clamp(this.dragEl + (e.clientY - drag.y) * 0.003, -0.3, 0.4);
+      // the drag itself stops where the view stops turning (see azRange), so dragging back
+      // moves the view straight away
+      const [lo, hi] = this.azRange(this.dragEl);
+      this.dragAz = clamp(this.dragAz - (e.clientX - drag.x) * 0.004, Math.max(-0.6, lo - this.sway), Math.min(0.6, hi - this.sway));
       drag.x = e.clientX;
       drag.y = e.clientY;
     });
     dom.addEventListener('pointerup', () => { drag = null; });
     dom.addEventListener('dblclick', () => { this.dragAz = 0; this.dragEl = 0; });
+  }
+
+  // How far the far view may turn (sway + drag) at a given dragEl, as [left, right]: turned further
+  // (most of all to the right, and looking up from low down) the far view sees round to the stretch
+  // of road just ahead before its scenery has changed over to the coming lap, and you would see it swap.
+  azRange(dragEl) {
+    const lift = Math.max(0, dragEl);
+    const low = Math.min(0, dragEl + 0.1); // below 0 when the view is dragged down past -0.1
+    return [
+      -lerp(AZ_LEFT_LOW, AZ_LEFT, smoothstep(-0.1, 0, dragEl)) - lift,
+      AZ_RIGHT + 2 * lift + 0.5 * low,
+    ];
   }
 
   // A restart: no leftover air or ground height from where you were.
@@ -81,14 +97,10 @@ export class CameraRig {
   update(dt, game, planetQ) {
     const s = game.s;
     // orbit, in world space. The slow sway repeats once a loop, so it has no jump where s wraps.
-    // Sway plus drag may turn the view only so far: turned further (most of all to the right, and
-    // looking up from low down) the far view sees round to the stretch of road just ahead before
-    // its scenery has changed over to the coming lap, and you would see it swap.
-    const lift = Math.max(0, this.dragEl);
-    const low = Math.min(0, this.dragEl + 0.1); // below 0 when the view is dragged down past -0.1
-    const azHi = AZ_RIGHT + 2 * lift + 0.5 * low;
-    const azLo = -lerp(AZ_LEFT_LOW, AZ_LEFT, smoothstep(-0.1, 0, this.dragEl)) - lift;
-    const az = clamp(0.2 * Math.sin(s * SWAY) + this.dragAz, azLo, azHi);
+    // Sway plus drag may turn the view only so far (azRange).
+    this.sway = 0.2 * Math.sin(s * SWAY);
+    const [azLo, azHi] = this.azRange(this.dragEl);
+    const az = clamp(this.sway + this.dragAz, azLo, azHi);
     const el = 1.0 + 0.06 * Math.sin(s * SWAY + 1.0) + this.dragEl;
     const D = R * 3.3;
     this.oPos.set(D * Math.cos(el) * Math.sin(az), D * Math.sin(el), D * Math.cos(el) * Math.cos(az));

@@ -1,0 +1,63 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #dde9f1; }
+body { font-family: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif; color: #fff; user-select: none; }
+#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+#c:active { cursor: grabbing; }
+
+#vignette {
+  position: fixed; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 55%, rgba(10,20,35,0.32) 100%);
+}
+#beams {
+  position: fixed; inset: -20% -10% 30% -10%; pointer-events: none; mix-blend-mode: screen; opacity: 0.8;
+  background:
+    linear-gradient(104deg, transparent 18%, rgba(255,248,225,0.10) 22%, transparent 27%),
+    linear-gradient(98deg, transparent 33%, rgba(255,248,225,0.13) 36%, transparent 41%),
+    linear-gradient(110deg, transparent 47%, rgba(255,248,225,0.08) 50%, transparent 56%),
+    linear-gradient(101deg, transparent 60%, rgba(255,248,225,0.07) 63%, transparent 68%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,0.6) 45%, transparent 85%);
+  mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,0.6) 45%, transparent 85%);
+  transition: opacity 0.2s linear;
+}
+
+#hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 2px 8px rgba(0,20,40,0.35); }
+#title { position: absolute; top: 18px; left: 22px; display: flex; align-items: baseline; gap: 12px; }
+.logo { font-weight: 900; font-size: 30px; letter-spacing: -0.5px; }
+#lap { font-weight: 700; font-size: 15px; opacity: 0.9; padding: 3px 10px; border-radius: 99px; background: rgba(255,255,255,0.18); backdrop-filter: blur(4px); }
+#lap.flash { animation: lapflash 1.2s ease-out; }
+@keyframes lapflash { 0% { background: rgba(255,210,80,0.9); transform: scale(1.15); } 100% { background: rgba(255,255,255,0.18); transform: scale(1); } }
+
+#score { position: absolute; top: 16px; right: 24px; text-align: right; }
+#points { font-weight: 900; font-size: 34px; font-variant-numeric: tabular-nums; }
+#best { font-weight: 700; font-size: 14px; color: #ffe07a; min-height: 18px; }
+
+#popups { position: absolute; top: 24%; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.pop { text-align: center; animation: pop 1.7s cubic-bezier(.2,.9,.3,1.2) forwards; }
+.pop b { display: block; font-weight: 900; font-size: 30px; letter-spacing: 0.3px; }
+.pop span { display: block; font-weight: 700; font-size: 17px; color: #ffe07a; }
+.pop.big b { font-size: 42px; color: #fff3c4; }
+.pop.grind b { color: #c7f0ff; }
+.pop.bail b { color: #ff9b8a; }
+@keyframes pop {
+  0% { opacity: 0; transform: translateY(14px) scale(0.6); }
+  12% { opacity: 1; transform: translateY(0) scale(1.08); }
+  22% { transform: scale(1); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-26px) scale(0.96); }
+}
+
+#speed { position: absolute; left: 22px; bottom: 22px; width: 160px; height: 8px; border-radius: 99px; background: rgba(255,255,255,0.25); overflow: hidden; }
+#speedfill { height: 100%; width: 0; background: linear-gradient(90deg, #ffd25a, #ff7a3c); border-radius: 99px; }
+
+#help {
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+  background: rgba(20,32,48,0.42); backdrop-filter: blur(6px); border-radius: 14px; padding: 10px 16px;
+  font-size: 13px; font-weight: 600; line-height: 1.9; text-align: center; text-shadow: none; white-space: nowrap;
+  transition: opacity 0.3s;
+}
+#help.hidden { opacity: 0; }
+#help .dot { opacity: 0.5; margin: 0 4px; }
+kbd {
+  display: inline-block; min-width: 22px; padding: 0 6px; margin: 0 2px; border-radius: 6px; text-align: center;
+  background: rgba(255,255,255,0.9); color: #1f2a37; font: 700 12px/20px ui-monospace, monospace; box-shadow: 0 2px 0 rgba(0,0,0,0.25);
+}

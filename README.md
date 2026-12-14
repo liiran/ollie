@@ -110,6 +110,8 @@ files.
   earflap hat with braided cords that swing, a baggy navy crewneck, wide raw-denim jeans and
   black trainers with gum soles, built in `src/looks/models/yours.js`). See it up close, and
   try the other hats, at http://localhost:5180/chunky.html
+- `src/hud.js` and `src/lapbadge.js`: the score, trick pop-ups and the lap name beside the
+  logo, with a small drawing for each lap (add `?lapdemo` to the URL to cycle through them)
 - `src/looks/`: the skater rig and the character models (`models/model1.js` to `model8.js`)
 - `src/ambient.js`: the clock for moving scenery: swaying plants, water, birds, pigeons, leaves
 - `skaters.html`: a page that shows all eight character models riding side by side, at

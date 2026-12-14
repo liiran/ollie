@@ -1,4 +1,6 @@
 // On-screen text: score, best run, trick pop-ups, lap name, speed and the controls card.
+import { lapTheme, LAP_DEMO } from './lapbadge.js';
+
 const $ = (id) => document.getElementById(id);
 
 export class Hud {
@@ -197,13 +199,34 @@ export class Hud {
     el.popTimer = setTimeout(() => el.remove(), 1100);
   }
 
+  // The lap name beside the wordmark, with its own small drawing and colours (lapbadge.js, style.css).
+  // A new lap swaps the look with a short themed transition. ?lapdemo cycles the three looks.
   setLap(name) {
+    if (this.lapDemo === undefined) {
+      this.lapDemo = new URLSearchParams(location.search).has('lapdemo');
+      if (this.lapDemo) {
+        let i = 0;
+        const next = () => { this.showLap(LAP_DEMO[i++ % LAP_DEMO.length]); };
+        next();
+        setInterval(next, 2400);
+      }
+    }
+    if (this.lapDemo) return;
+    this.showLap(name);
+  }
+
+  showLap(name) {
     if (name === this.lastLap) return;
+    const first = !this.lastLap;
     this.lastLap = name;
-    this.lap.textContent = name;
-    this.lap.classList.remove('flash');
+    const theme = lapTheme(name);
+    this.lap.dataset.lap = theme.key;
+    this.lap.setAttribute('aria-label', name);
+    this.lap.innerHTML = `<span class="lapart" aria-hidden="true">${theme.art}</span><span class="lapname">${name}</span>`;
+    if (first) return;
+    this.lap.classList.remove('swap');
     void this.lap.offsetWidth;
-    this.lap.classList.add('flash');
+    this.lap.classList.add('swap');
   }
 
   // best = the best score of any run so far, this one included. autoClose = the camera is in its

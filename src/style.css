@@ -21,11 +21,64 @@ body { font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Sego
 }
 
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 2px 8px rgba(0,20,40,0.35); }
-#title { position: absolute; top: 18px; left: 22px; display: flex; align-items: baseline; gap: 12px; }
-.logo { font-weight: 900; font-size: clamp(28px, 2.2vw + 6px, 44px); letter-spacing: -0.5px; }
-#lap { font-weight: 700; font-size: 15px; opacity: 0.9; padding: 3px 10px; border-radius: 99px; background: rgba(20,32,48,0.34); backdrop-filter: blur(4px); }
-#lap.flash { animation: lapflash 1.2s ease-out; }
-@keyframes lapflash { 0% { background: rgba(255,210,80,0.9); transform: scale(1.15); } 100% { background: rgba(20,32,48,0.34); transform: scale(1); } }
+/* The wordmark and the lap name (U4). Both sit on one centre line: the lap name's middle lines up with the middle of
+   the wordmark's letters (baseline to the top of the "l"), set by --lap-nudge. No pill; each lap has its own colour and
+   a small drawing (lapbadge.js): a grass sprig with a flower, falling leaves, a half-pipe with a headlamp. */
+#title {
+  position: absolute; top: 18px; left: 22px; display: flex; align-items: center; gap: 0.42em;
+  font-size: clamp(28px, 2.2vw + 6px, 44px); line-height: 1;
+}
+.logo { font-weight: 900; font-size: 1em; letter-spacing: -0.5px; line-height: 1; }
+#lap {
+  --lap-nudge: 0.16em; --c: #eaffd6; --glow: rgba(120,220,90,0.55); --line: #8fdc5a;
+  position: relative; display: inline-flex; align-items: center; gap: 0.3em;
+  font-size: 0.42em; font-weight: 800; letter-spacing: 0.04em; color: var(--c);
+  transform: translateY(var(--lap-nudge));
+  text-shadow: 0 1px 2px rgba(10,20,35,0.6), 0 0 10px var(--glow);
+}
+#lap .lapname { position: relative; padding-bottom: 0.12em; }
+/* a thin themed line under the name, fading at both ends */
+#lap .lapname::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -0.05em; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--line) 20%, var(--line) 80%, transparent); opacity: 0.8;
+}
+#lap .lapart { position: relative; top: -0.07em; display: inline-flex; width: 1.9em; height: 1.9em; filter: drop-shadow(0 1px 1.5px rgba(10,20,35,0.5)); }
+#lap .lapart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#lap[data-lap="autumn"] { --c: #ffe2b0; --glow: rgba(255,150,50,0.55); --line: #f39a3a; }
+#lap[data-lap="pipe"] { --c: #e2ecf5; --glow: rgba(110,190,255,0.6); --line: #8fb8dc; }
+
+/* idle motion: the grass sways, the leaves drift, the headlamp glows */
+#lap .sway { transform-origin: 50% 95%; animation: lapsway 3.2s ease-in-out infinite; }
+#lap .sway .bloom { transform-box: fill-box; transform-origin: center; }
+@keyframes lapsway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(5deg); } }
+#lap .drift { animation: lapdrift 4.6s ease-in-out infinite; }
+#lap .drift2 { width: 60% !important; height: 60% !important; left: 62% !important; top: -18% !important;
+  animation: lapdrift2 4.6s ease-in-out infinite; animation-delay: -2.1s; }
+@keyframes lapdrift { 0%, 100% { transform: translate(0, -1px) rotate(-10deg); } 50% { transform: translate(1px, 2px) rotate(12deg); } }
+@keyframes lapdrift2 {
+  0% { transform: translate(0, -2px) rotate(20deg); opacity: 0; } 15% { opacity: 1; }
+  80% { opacity: 1; } 100% { transform: translate(-5px, 14px) rotate(-40deg); opacity: 0; }
+}
+#lap .beam .glow { animation: lapglow 2.6s ease-in-out infinite; }
+#lap .beam .lamp { animation: lapglow 2.6s ease-in-out infinite; }
+@keyframes lapglow { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+
+/* a new lap: the drawing pops in with a little turn, the name rises into place, a soft glow in the lap's colour */
+#lap.swap .lapart { animation: lapart-in 0.7s cubic-bezier(.2,.9,.3,1.3); }
+#lap.swap .lapname { animation: lapname-in 0.6s ease-out; }
+#lap.swap::before {
+  content: ''; position: absolute; inset: -0.6em -0.9em; border-radius: 99px; pointer-events: none;
+  background: radial-gradient(closest-side, var(--glow), transparent); animation: lapburst 1.1s ease-out forwards;
+}
+@keyframes lapart-in { 0% { transform: scale(0.2) rotate(-60deg); opacity: 0; } 60% { transform: scale(1.2) rotate(8deg); opacity: 1; } 100% { transform: none; } }
+@keyframes lapname-in { 0% { transform: translateY(0.5em); opacity: 0; letter-spacing: 0.2em; } 100% { transform: none; opacity: 1; } }
+@keyframes lapburst { 0% { opacity: 0; transform: scale(0.6); } 25% { opacity: 1; } 100% { opacity: 0; transform: scale(1.3); } }
+@media (prefers-reduced-motion: reduce) {
+  #lap .sway, #lap .drift, #lap .beam .glow, #lap .beam .lamp, #lap.swap .lapart, #lap.swap .lapname, #lap.swap::before { animation: none; }
+  #lap .drift2 { animation: none; opacity: 0.8; }
+  #lap.swap .lapname { animation: lapfade 0.4s ease-out; }
+}
+@keyframes lapfade { from { opacity: 0; } to { opacity: 1; } }
 
 #score { position: absolute; top: 16px; right: 24px; text-align: right; }
 #points { font-weight: 900; font-size: clamp(30px, 2.4vw + 6px, 48px); font-variant-numeric: tabular-nums; }

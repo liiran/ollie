@@ -57,22 +57,42 @@ body { font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Sego
   100% { opacity: 0; transform: translateY(-26px) scale(0.96); }
 }
 
-/* The air line (U2): the bottom slot of the pop-up stack, nearest the skater, only while in the air.
-   Trick yellow while a trick is going (a bar under it fills as it turns), green with a tick once landing is safe. */
-#air { text-align: center; animation: airin 0.18s ease-out; }
+/* The air strip (U2, D25): the bottom slot of the pop-up stack, 12 px above its anchor so it clears the far-view
+   skater's head; older pop-ups stack above it. Yellow ring = still going, green chip with a tick = safe to land. */
+#air { display: flex; justify-content: center; align-items: center; gap: 8px; margin-bottom: 12px; text-shadow: none; }
 #air.hidden { display: none; }
-#air b {
-  display: block; font-weight: 900; font-size: clamp(20px, 1.2vw + 8px, 28px); color: #ffe07a; letter-spacing: 0.3px;
-  text-shadow: 0 2px 0 #22304a, 1.5px 0 0 #22304a, -1.5px 0 0 #22304a, 0 -1.5px 0 #22304a,
-    1.5px 1.5px 0 #22304a, -1.5px 1.5px 0 #22304a, 0 6px 14px rgba(10,20,40,.3);
+#air .chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 6px; border-radius: 99px;
+  background: rgba(20,32,48,0.62); backdrop-filter: blur(4px); font-weight: 800; font-size: 16px; color: #fff;
+  box-shadow: 0 2px 0 rgba(0,0,0,0.25); white-space: nowrap; animation: airin 0.16s ease-out;
 }
-#air i {
-  display: block; width: 96px; height: 6px; margin: 4px auto 0; border-radius: 99px; overflow: hidden;
-  background: rgba(20,32,48,0.55); box-shadow: 0 0 0 1.5px #22304a;
+#air .ring {
+  width: 20px; height: 20px; border-radius: 50%;
+  background: conic-gradient(#ffe07a calc(var(--p, 0) * 1turn), rgba(255,255,255,0.22) 0);
+  -webkit-mask: radial-gradient(circle, transparent 5px, #000 6px); mask: radial-gradient(circle, transparent 5px, #000 6px);
 }
-#air u { display: block; height: 100%; width: 0; background: #ffe07a; border-radius: 99px; }
-#air.safe b { color: #8ef0a0; }
-#air.safe u { background: #8ef0a0; }
+#air .chip.ok { background: rgba(38,128,72,0.85); }
+#air .chip.ok .ring { background: #fff; -webkit-mask: none; mask: none; display: grid; place-items: center; }
+#air .chip.ok .ring::after { content: '\2713'; color: #1f7a45; font-size: 14px; font-weight: 900; line-height: 20px; }
+#air .pts {
+  margin-left: 4px; font-weight: 800; font-size: 16px; color: #ffe07a; font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 #22304a, 1.5px 0 0 #22304a, -1.5px 0 0 #22304a, 0 -1.5px 0 #22304a;
+}
+#air .hint {
+  display: inline-flex; align-items: center; gap: 10px; height: 28px; padding: 0 12px; border-radius: 99px;
+  background: rgba(20,32,48,0.45); font-weight: 700; font-size: 13px; color: #ffe07a; white-space: nowrap;
+  animation: airin 0.16s ease-out;
+}
+#air .hint kbd { margin: 0 3px 0 0; }
+#air .charge { width: 96px; height: 8px; border-radius: 99px; background: rgba(20,32,48,0.62); overflow: hidden; }
+#air .charge i { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: #ffe07a; border-radius: 99px; }
+#air .charge.full { box-shadow: 0 0 0 2px #ffe07a; }
+@media (min-width: 1600px) {
+  #air .chip { height: 36px; font-size: 19px; padding: 0 14px 0 7px; gap: 8px; }
+  #air .ring { width: 24px; height: 24px; }
+  #air .chip.ok .ring::after { font-size: 16px; line-height: 24px; }
+  #air .pts { font-size: 19px; }
+}
 @keyframes airin { 0% { opacity: 0; transform: scale(0.7); } 100% { opacity: 1; transform: scale(1); } }
 
 #speed { position: absolute; left: 22px; bottom: 22px; width: 180px; height: 9px; border-radius: 99px; background: rgba(20,32,48,0.30); overflow: hidden; }

@@ -11,6 +11,12 @@ export class Hud {
     this.speedFill = $('speedfill');
     this.help = $('help');
     this.helpPill = $('helppill');
+    this.airEl = $('air');
+    this.airKey = '';
+    this.airWired = false; // true once main.js feeds setAir; then the strip replaces the "+N in the air" line
+    this.ollies = 0;
+    this.inOllieAir = false;
+    this.trickLanded = false;
     this.shownScore = 0;
     this.shownBest = 0;
     this.showBest = false;
@@ -78,7 +84,65 @@ export class Hud {
     this.shownScore = 0;
     this.points.textContent = '0';
     this.combo.textContent = '';
-    this.popups.replaceChildren();
+    this.popups.querySelectorAll('.pop').forEach((el) => el.remove());
+    this.setAir(null);
+  }
+
+  // The air strip (D25), in the pop-up spot nearest the skater. The rule it teaches:
+  // yellow ring = still going, green tick = safe to land.
+  //  - Space held on the ground: a bar filling with the ollie charge (hold longer = higher).
+  //  - In the air after an ollie, nothing going yet: a key hint, for the first 5 ollies or until a trick is clean.
+  //  - One chip per trick this air (at most 3, oldest drop off the left), with a ring filling as it goes; the chip goes
+  //    green with a tick once that trick would land clean. Then what landing now pays.
+  //  - A trick key the game ignored (not enough air left to finish it): "too late to flip" for a moment.
+  // When you land the strip clears and the score pop-up appears in the same place.
+  // info = game.airInfo(), every frame from main.js (null hides it):
+  //   { charge 0..1, air, canFlip, chips: [{ name, p 0..1, ok }], pts, refused }
+  setAir(info) {
+    if (info) this.airWired = true;
+    const chips = info && info.air ? (info.chips || []).slice(-3) : [];
+    // count ollies (a new air in which flips work) for the hint
+    const ollieAir = !!(info && info.air && info.canFlip);
+    if (ollieAir && !this.inOllieAir) this.ollies++;
+    this.inOllieAir = ollieAir;
+    if (chips.some((c) => c.ok)) this.trickLanded = true;
+
+    let kind = '';
+    if (chips.length) kind = 'chips';
+    else if (info && info.air && info.refused) kind = 'refused';
+    else if (ollieAir && this.ollies <= 5 && !this.trickLanded) kind = 'hint';
+    else if (info && !info.air && info.charge >= 0.25) kind = 'charge';
+
+    const key = kind === 'chips' ? `chips|${chips.map((c) => `${c.name}:${c.ok ? 1 : 0}`).join('|')}|${info.pts > 0}` : kind;
+    if (key !== this.airKey) {
+      this.airKey = key;
+      this.airEl.classList.toggle('hidden', !kind);
+      if (kind === 'chips') {
+        this.airEl.innerHTML = chips.map((c) => `<span class="chip${c.ok ? ' ok' : ''}"><span class="ring"></span>${c.name}</span>`).join('')
+          + (info.pts > 0 ? '<span class="pts"></span>' : '');
+      } else if (kind === 'refused') {
+        this.airEl.innerHTML = '<span class="hint">too late to flip</span>';
+      } else if (kind === 'hint') {
+        this.airEl.innerHTML = '<span class="hint"><span><kbd>W</kbd><kbd>S</kbd><kbd>A</kbd><kbd>D</kbd>flip</span>'
+          + '<span><kbd>Q</kbd><kbd>E</kbd>spin</span><span><kbd>F</kbd>backflip</span></span>';
+      } else if (kind === 'charge') {
+        this.airEl.innerHTML = '<span class="charge"><i></i></span>';
+      } else {
+        this.airEl.replaceChildren();
+      }
+    }
+    // the parts that change every frame: ring fills, points, charge
+    if (kind === 'chips') {
+      const rings = this.airEl.querySelectorAll('.chip');
+      chips.forEach((c, i) => rings[i].style.setProperty('--p', Math.max(0, Math.min(1, c.p ?? 1)).toFixed(3)));
+      const pts = this.airEl.querySelector('.pts');
+      if (pts) pts.textContent = `+${Math.round(info.pts).toLocaleString()}`;
+    } else if (kind === 'charge') {
+      const bar = this.airEl.firstChild;
+      const c = Math.min(1, info.charge);
+      bar.style.setProperty('--p', c.toFixed(3));
+      bar.classList.toggle('full', c >= 1);
+    }
   }
 
   // Shows a pop-up and returns a handle. handle.update(sub, title?) rewrites that same pop-up and
@@ -101,8 +165,10 @@ export class Hud {
   showPop(el, title, sub) {
     el.innerHTML = `<b>${title}</b>${sub ? `<span>${sub}</span>` : ''}`;
     el.remove();
-    while (this.popups.children.length > 1) this.popups.firstChild.remove();
-    this.popups.appendChild(el);
+    // the air line (#air) stays the last child, in the slot nearest the skater; pop-ups stack above it
+    const pops = this.popups.querySelectorAll('.pop');
+    for (let i = 0; i < pops.length - 1; i++) pops[i].remove();
+    this.popups.insertBefore(el, this.airEl);
     el.style.animation = 'none';
     void el.offsetWidth;
     el.style.animation = '';
@@ -128,7 +194,8 @@ export class Hud {
     this.shownBest += (best - this.shownBest) * 0.2;
     if (Math.abs(best - this.shownBest) < 1) this.shownBest = best;
     this.points.textContent = Math.round(this.shownScore).toLocaleString();
-    this.combo.textContent = combo > 0 ? `+${combo.toLocaleString()} in the air` : '';
+    // once the air strip is fed it shows the in-air points by the skater, so this corner line goes
+    this.combo.textContent = combo > 0 && !this.airWired ? `+${combo.toLocaleString()} in the air` : '';
     this.best.textContent = this.showBest && best > 0 ? `best ${Math.round(this.shownBest).toLocaleString()}` : '';
     // full at the top pushing speed on flat ground (about 8.4 m/s); the pipe and the big jump go past it
     this.speedFill.style.width = `${Math.min(100, (Math.abs(speed) / 9) * 100)}%`;

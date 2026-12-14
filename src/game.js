@@ -75,6 +75,9 @@ export class Game {
     this.grindT = 0;
     this.offRail = 0;
     this.bailT = 0;
+    this.bailV = 0;
+    this.takeoffV = 0;
+    this.footV = this.v;
     this.spin = 0;
     this.spinVel = 0;
     this.fakie = false;
@@ -249,6 +252,7 @@ export class Game {
         this.h = gr.h;
         this.vy = groundVy;
         this.lastFeature = gr.feature;
+        if (gr.dh <= 0.01) this.footV = this.v; // speed before any climb, kept up a ramp
       }
     } else {
       const prevH = this.h;
@@ -270,6 +274,8 @@ export class Game {
       this.air.big = true;
       if (!this.flipping) this.flipping = { t: -0.15, dur: 1.15 };
     }
+    // off a ramp, the speed you had at its foot (the climb took the rest)
+    this.takeoffV = Math.max(this.v, this.footV);
   }
 
   ollie() {
@@ -325,14 +331,18 @@ export class Game {
     this.vy = pop ? 2.6 : 0;
     this.vu = side;
     this.air = { t: 0, tricks: [], big: false };
+    this.takeoffV = this.v;
   }
 
   land(gr) {
+    const impact = Math.max(0, gr.dh * this.v - this.vy); // how fast you hit the ground
     this.h = gr.h;
     this.vy = gr.dh * this.v;
     this.grounded = true;
     this.hang = 1;
     if (!this.cleanCheck()) return this.doBail();
+    // a clean landing turns part of the drop into forward speed, back up to the take-off speed
+    if (this.v > 0 && this.takeoffV > this.v) this.v = Math.min(this.takeoffV, this.v + 0.25 * impact);
     const big = this.air && this.air.big;
     this.bankAir();
     this.landT = 1;
@@ -395,9 +405,11 @@ export class Game {
     this.hang = 1;
     this.charge = 0;
     this.pushPhase = 0;
+    this.bailV = Math.abs(this.v);
     this.v *= 0.5;
     this.vy = 0;
     this.hud.popup('Bail!', 'shake it off', 'bail');
+    this.fx.puff(this.pos, this.up, 12);
   }
 
   stepBail(dt) {
@@ -415,8 +427,9 @@ export class Game {
     this.vy = 0;
     this.airHeight = 0;
     if (this.bailT <= 0) {
+      // get up and go at about 60% of the speed you fell at
       this.bailT = 0;
-      this.v = Math.max(this.v, 3);
+      this.v = Math.max(this.v, 3, 0.6 * this.bailV);
       this.fakie = false;
     }
   }

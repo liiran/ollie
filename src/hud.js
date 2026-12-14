@@ -11,11 +11,15 @@ export class Hud {
     this.speedFill = $('speedfill');
     this.help = $('help');
     this.shownScore = 0;
+    this.shownBest = 0;
+    this.showBest = false;
     this.lastLap = '';
   }
 
   // A restart: show 0 straight away instead of counting down, and drop the old pop-ups.
+  // From now on the best run shows under the score.
   reset() {
+    this.showBest = true;
     this.shownScore = 0;
     this.points.textContent = '0';
     this.combo.textContent = '';
@@ -40,13 +44,15 @@ export class Hud {
     this.lap.classList.add('flash');
   }
 
-  // best = the best score of the runs before this one (0 until you have restarted once).
+  // best = the best score of any run so far, this one included.
   update(score, combo, speed, best = 0) {
     this.shownScore += (score - this.shownScore) * 0.2;
     if (Math.abs(score - this.shownScore) < 1) this.shownScore = score;
+    this.shownBest += (best - this.shownBest) * 0.2;
+    if (Math.abs(best - this.shownBest) < 1) this.shownBest = best;
     this.points.textContent = Math.round(this.shownScore).toLocaleString();
     this.combo.textContent = combo > 0 ? `+${combo.toLocaleString()} in the air` : '';
-    this.best.textContent = best > 0 ? `best ${Math.round(Math.max(best, this.shownScore)).toLocaleString()}` : '';
+    this.best.textContent = this.showBest && best > 0 ? `best ${Math.round(this.shownBest).toLocaleString()}` : '';
     this.speedFill.style.width = `${Math.min(100, (speed / 14) * 100)}%`;
   }
 

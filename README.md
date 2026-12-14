@@ -39,9 +39,9 @@ Land on a rail to grind it. If you land before a trick has finished turning,
 you fall off, so start tricks early. Tricks done back to back without falling
 build a combo: three tricks in a row score more than three on their own.
 
-A new run (R or T) sets the score back to 0. The best score of your earlier
-runs stays under the score as "best", until you reload the page. For example,
-score 1,694, press R, and the score reads 0 with "best 1,694" under it.
+A new run (R or T) sets the score back to 0, and from then on your best score
+so far shows under it as "best", until you reload the page. For example, score
+1,694, press R, and the score reads 0 with "best 1,694" under it.
 
 ## How it works
 

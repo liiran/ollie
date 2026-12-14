@@ -95,8 +95,11 @@ function orientPlanet(dt) {
 }
 
 let forceVis = true;
+// A restart (R, T, goto): a fresh run, and the screen shows it at once.
 function resetTo(s) {
   game.reset(s);
+  hud.reset();
+  fx.clear();
   rig.air = 0;
   snap = true;
   forceVis = true;

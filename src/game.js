@@ -48,13 +48,10 @@ export class Game {
     this.reset(START_S);
   }
 
-  // A fresh run from s: the score goes back to 0 (the best run so far is kept) and
+  // A fresh run from s: the score goes back to 0 (best keeps the best run so far) and
   // anything half done, a trick, a grind, a fall or air time, is dropped.
   reset(s) {
-    this.best = Math.max(this.best, this.score);
     this.score = 0;
-    this.hud.reset();
-    this.fx.clear();
     this.s = wrapS(s);
     this.v = 5;
     this.u = 0;
@@ -93,6 +90,11 @@ export class Game {
 
   get onGround() {
     return this.grounded || !!this.grind;
+  }
+
+  addScore(pts) {
+    this.score += pts;
+    this.best = Math.max(this.best, this.score);
   }
 
   step(dt, inp) {
@@ -294,7 +296,7 @@ export class Game {
 
   endGrind(pop, side = 0) {
     const pts = Math.round(50 + this.grindT * 160);
-    this.score += pts;
+    this.addScore(pts);
     this.hud.popup('50-50', `+${pts}`, 'grind');
     this.grind = null;
     this.grounded = false;
@@ -348,12 +350,12 @@ export class Game {
       const base = list.reduce((t, x) => t + x.pts, 0);
       const mult = list.length;
       const pts = base * mult + Math.round(a.t * 40);
-      this.score += pts;
+      this.addScore(pts);
       const names = list.map((x) => x.name).join(' + ');
       this.hud.popup(names, `+${pts.toLocaleString()}${mult > 1 ? `  ×${mult}` : ''}`, a.big ? 'big' : '');
     } else if (a.t > 0.85) {
       const pts = Math.round(a.t * 60);
-      this.score += pts;
+      this.addScore(pts);
       this.hud.popup(a.big ? 'Big air' : 'Air', `+${pts}`);
     }
   }

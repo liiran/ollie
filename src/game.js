@@ -679,14 +679,14 @@ export class Game {
   // EXTRA_OK by touchdown or you bail (so a second flip wants a high ollie, pressed promptly).
   // While another flip turns, a different flip key waits for it (the same key again is ignored, so
   // a double tap is one flip). In an air you didn't ollie into (rolling off a ramp) you get one flip:
-  // tapping W to push over a ramp can never stack flips and make you fall.
+  // tapping W to push over a ramp can never stack flips and make you fall (the big jump is free).
   startFlip(type) {
     if (this.trick) {
       if (!this.next && type !== this.trick.type) this.next = type;
       return;
     }
     const full = TRICKS[type].dur;
-    if (this.air.n > 0 && !this.air.ollie) return;
+    if (this.air.n > 0 && !this.air.ollie && !this.air.big) return;
     const left = this.airLeft();
     const fast = full * FLIP_FAST;
     const dur = clamp(left * 0.95, fast, full);
@@ -703,7 +703,7 @@ export class Game {
 
   startBackflip() {
     if (this.flipping) return;
-    if (this.air.n > 0 && !this.air.ollie) return;
+    if (this.air.n > 0 && !this.air.ollie && !this.air.big) return;
     const left = this.airLeft();
     if (this.air.n++ > 0) {
       this.flipping = { t: 0, dur: clamp(left * 0.97, BACK_MIN, 0.75), extra: true };
@@ -750,9 +750,11 @@ export class Game {
         this.air.tricks.push(paid(TRICKS[this.trick.type], this.trick.extra));
         this.trick = null;
         if (this.next) {
+          // the waiting key's turn: only if it can still finish (else it is dropped, "too late")
           const n = this.next;
           this.next = null;
-          this.startFlip(n);
+          if (this.airLeft() < TRICKS[n].dur * FLIP_FAST * EXTRA_OK) this.refuse(TRICKS[n].name);
+          else this.startFlip(n);
         }
       }
     }

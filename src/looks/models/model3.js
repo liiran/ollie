@@ -14,8 +14,8 @@ function cargoThigh(len, side) {
     [0, 0.112, 0.118, -0.004, 0, C.pants], [0.45, 0.104, 0.112, 0, 0, C.pants], [1, 0.09, 0.094, 0.01, 0, C.pants],
   ], { segs: 18 })];
   // the cargo pocket on the outer side, with a flap
-  g.push(blob(0.05, [0.95, 1.15, 0.35], [0.0, -len * 0.1, side * 0.104], C.pantsL));
-  g.push(blob(0.05, [1.0, 0.36, 0.4], [0.0, -len * 0.1 + 0.05, side * 0.11], C.pantsD));
+  g.push(blob(0.05, [1.0, 1.25, 0.24], [0.0, len * 0.02, side * 0.1], C.pantsL));
+  g.push(blob(0.05, [1.05, 0.34, 0.3], [0.0, len * 0.02 + 0.055, side * 0.104], C.pantsD));
   return g;
 }
 

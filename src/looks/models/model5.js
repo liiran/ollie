@@ -39,9 +39,10 @@ export default {
       P.at(P.paint(new THREE.CylinderGeometry(0.152, 0.152, 0.03, 22).scale(0.95, 1, 1.2), '#3b2a20'), [0, 0.02, 0]),
       P.loft([
         ring(0.035, 0.0, 0.0, rib), ring(0.036, 0.15, 0.178, rib), ring(0.09, 0.158, 0.188, rib), ring(0.0901, 0.164, 0.194, fl),
-        ring(0.2, 0.158, 0.19, fl), ring(0.34, 0.172, 0.205, fl), ring(0.43, 0.16, 0.19, fl), ring(0.49, 0.12, 0.14, fl), ring(0.525, 0.07, 0.08, fl),
+        ring(0.2, 0.158, 0.19, fl), ring(0.34, 0.165, 0.205, fl), ring(0.42, 0.15, 0.215, fl), ring(0.47, 0.12, 0.18, fl), ring(0.525, 0.07, 0.08, fl),
       ], { segs: 26, capTop: 2, capH: 0.4 }),
-      ...[1, -1].map((z) => blob(0.068, [1, 1, 1], [0, L - d.shDrop, z * d.shW], fl)),
+      // sloped shoulders: a deltoid that runs into the sleeve, not a ball
+      ...[1, -1].map((z) => blob(0.075, [0.9, 0.72, 1.25], [0, L - d.shDrop + 0.012, z * (d.shW - 0.03)], fl, [z * 0.35, 0, 0])),
       P.neck({ d, r: 0.05, color: C.skin }),
       // hood: lies on the back, darker lining showing at the opening
       blob(0.1, [0.72, 0.85, 1.32], [-0.115, L + 0.0, 0], flD, [0, 0, 0.15], 18),
@@ -57,7 +58,7 @@ export default {
     ];
 
     // head: a slightly long oval, full eyes, lids, brows, nose, lips, ears; hair under the cap
-    const head = [P.paint(new THREE.SphereGeometry(R, 28, 22).scale(0.96, 1.06, 1.0), C.skin)];
+    const head = [P.paint(new THREE.SphereGeometry(R, 28, 22).scale(0.9, 1.06, 0.98), C.skin)];
     head.push(blob(R * 0.6, [1.1, 0.7, 0.9], [0, -R * 0.45, -R * 0.42], C.skin));            // jaw and chin
     for (const x of [1, -1]) {
       const ex = x * R * 0.34, ey = -R * 0.04, ez = -R * 0.9;

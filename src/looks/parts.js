@@ -148,8 +148,8 @@ export function solid(rings, { segs = 12, sx = 1, sz = 1 } = {}) {
 // rings: [{ y, rx, rz, ox = 0, oz = 0, c }] bottom to top; rx is the half-width along X (the
 // front), rz along Z (the side); ox, oz shift the section. sq > 2 squares the corners (4 is
 // boxy). caps: round the bottom/top over this many extra rings (0 leaves it open; a ring with
-// rx = 0 closes it).
-export function loft(rings, { segs = 16, sq = 2, capBot = 0, capTop = 0, capH = 1 } = {}) {
+// rx = 0 closes it). wobble: push the surface in and out a little, like hand-pressed clay.
+export function loft(rings, { segs = 16, sq = 2, capBot = 0, capTop = 0, capH = 1, wobble = 0, seed = 0 } = {}) {
   const R = rings.map((r) => ({ ox: 0, oz: 0, ...r }));
   const domeR = (r, up, n) => {
     const out = [];
@@ -170,7 +170,8 @@ export function loft(rings, { segs = 16, sq = 2, capBot = 0, capTop = 0, capH = 
     const f = fabOf(r.c);
     for (let k = 0; k < segs; k++) {
       const a = (k / segs) * TAU, ca = Math.cos(a), sa = Math.sin(a);
-      pos.push(r.ox + r.rx * Math.sign(ca) * Math.abs(ca) ** e, r.y, r.oz + r.rz * Math.sign(sa) * Math.abs(sa) ** e);
+      const w = wobble ? 1 + wobble * (Math.sin(a * 3 + r.y * 41 + seed) * 0.6 + Math.sin(a * 5 - r.y * 67 + seed * 2) * 0.4) : 1;
+      pos.push(r.ox + w * r.rx * Math.sign(ca) * Math.abs(ca) ** e, r.y, r.oz + w * r.rz * Math.sign(sa) * Math.abs(sa) ** e);
       col.push(_c.r, _c.g, _c.b);
       fb.push(f);
     }

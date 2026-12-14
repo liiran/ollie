@@ -7,11 +7,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   R, N_LAPS, HALF_W, TUBE_R, TAU, PSI_BAND, psiOf, pointAt, sAtPhi, phiAtS, frameAt, makeFrame,
-  surfacePoint, groundAt, makeGround, features, rails, tube, laps,
+  surfacePoint, groundAt, makeGround, features, rails, tube, laps, L,
 } from './track.js';
 import { mulberry32, makeNoise, smoothstep, clamp, lerp } from './rng.js';
 import * as Props from './props.js';
 import { concreteTexture, graffitiTexture } from './textures.js';
+import { windy, spinner, fountainWater, ripples, windsock, Pigeons, fallingLeaves, uTime } from './ambient.js';
 
 export const K_SLOTS = 24;
 const DPHI = TAU / K_SLOTS;
@@ -27,6 +28,7 @@ const THEMES = [
     leaves: ['#4f9a3a', '#5fae45', '#3f8838', '#79bf4c', '#8fc957'],
     props: [['roundTree', 0.03], ['bush', 0.03], ['flower', 0.14], ['rock', 0.008], ['pine', 0.005]],
     ponds: 2,
+    tip: C('#b7da7c'), crest: C('#b3d46e'), hollow: C('#4c9255'), moss: '#7f9a5c', lily: true,
   },
   {
     name: 'Autumn',
@@ -37,6 +39,7 @@ const THEMES = [
     leaves: ['#e0782f', '#d4472c', '#f0b335', '#c9622a', '#e89a3a', '#b8402a'],
     props: [['roundTree', 0.03], ['birch', 0.012], ['bush', 0.02], ['pumpkin', 0.012], ['hayBale', 0.004], ['rock', 0.008], ['leafPile', 0.03]],
     ponds: 1,
+    tip: C('#d6c37a'), crest: C('#cdbf6a'), hollow: C('#7f8a45'), moss: null, lily: false,
   },
   {
     name: 'The Pipe',
@@ -47,12 +50,15 @@ const THEMES = [
     leaves: ['#3c6e3e', '#44784a', '#335f37', '#4f8650'],
     props: [['pine', 0.026], ['rock', 0.03], ['boulder', 0.006], ['bush', 0.015], ['barrel', 0.002]],
     ponds: 0,
+    tip: C('#93b97a'), crest: C('#9db574'), hollow: C('#5a7d5a'), moss: '#7f9a5c', lily: false,
   },
 ];
 const CAP_GRASS = C('#6da84b');
 const ROCK = C('#8b8e92');
 const SAND = C('#e2cf9c');
 const SNOW = C('#f3f6f8');
+const WET = C('#c9b88a');
+const GROUT = C('#a39a8a');
 
 // How far from the road (beyond its edge) each prop must stay, in metres.
 const CLEAR = { roundTree: 2.4, birch: 2.0, pine: 2.4, bush: 1.0, flower: 0.4, rock: 1.0, boulder: 2.4, pumpkin: 0.8, hayBale: 1.4, leafPile: 0.6, barrel: 1.2, reed: 0.5 };
@@ -76,6 +82,8 @@ const _c = new THREE.Color();
 const _wp = new THREE.Vector3();
 const _wd = new THREE.Vector3();
 const _wn = new THREE.Vector3();
+const _fa = new THREE.Vector3();
+const _fb = new THREE.Vector3();
 
 function placeMatrix(dir, h, yaw, scale, out) {
   _ref.set(0, 1, 0);
@@ -143,7 +151,10 @@ export class Planet {
     const tubeTex = concreteTexture(13, true);
     this.mats = {
       terrain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }),
-      deco: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }),
+      // plants bend in the wind (each vertex's `sway`, see ambient.js)
+      deco: windy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true })),
+      sails: spinner(0.7),
+      blades: spinner(0.9),
       // a touch darker than white, so the road stops being the brightest thing on screen
       road: new THREE.MeshStandardMaterial({ map: roadTex, vertexColors: true, roughness: 0.8, color: '#e3ded5' }),
       metal: new THREE.MeshStandardMaterial({ color: '#cfd5dd', metalness: 0.8, roughness: 0.28 }),
@@ -162,6 +173,7 @@ export class Planet {
     for (let s = tube.s0 + 4.5; s < tube.s1 - 2; s += 9) this.lampS.push(s);
 
     this.ponds = THEMES.map((th, n) => this.makePonds(n, th.ponds));
+    this.spots = this.makeSpots();
     this.buildStatic();
 
     this.chunks = [];
@@ -172,11 +184,68 @@ export class Planet {
         c.visible = false;
         this.group.add(c);
         c.userData.probes = this.probesFor(c, k);
+        if (c.userData.extraProbes) c.userData.probes.push(...c.userData.extraProbes);
         this.chunks[n][k] = c;
       }
     }
     this.shown = new Array(K_SLOTS).fill(-1);
     this.stats = { lazy: 0, forced: 0, forcedVisible: 0 };
+    this.makeAmbient();
+  }
+
+  // Pigeons by the road and the Autumn leaves: they need the skater's place, so they are
+  // stepped from updateVisibility, which runs every frame.
+  makeAmbient() {
+    this.clock = uTime; // the world's animation clock (set by sky.update), handy from the console
+    const rnd = mulberry32(4242);
+    const f = makeFrame();
+    const info = {};
+    const groups = [];
+    for (const [s, u] of [[45, -4], [100, 4.5], [160, -4]]) {
+      const lap = s < laps[1].start ? 0 : 1;
+      frameAt(s, f);
+      const up = surfacePoint(f, u, 0, new THREE.Vector3()).normalize();
+      let phi = Math.atan2(-up.z, up.y);
+      phi = ((phi % TAU) + TAU) % TAU;
+      const away = up.clone().sub(f.P).addScaledVector(up, -up.clone().sub(f.P).dot(up)).normalize();
+      const side = new THREE.Vector3().crossVectors(up, away);
+      const pos = [];
+      const n = 4 + Math.floor(rnd() * 2);
+      for (let i = 0; i < n; i++) {
+        const d = this.nearDir(up, 0.25 + rnd() * 0.75, rnd() * TAU);
+        const h = this.height(lap, f.phi, Math.asin(clamp(d.x, -1, 1)), info);
+        pos.push(d.multiplyScalar(R + h));
+      }
+      groups.push({ lap, k: Math.floor(phi / DPHI) % K_SLOTS, s, pos, up, away, side });
+    }
+    this.pigeons = new Pigeons(this.group, groups, rnd);
+    this.leaves = fallingLeaves(rnd);
+    this.leaves.visible = false;
+    this.group.add(this.leaves);
+    this._camLocal = new THREE.Vector3();
+    this._qi = new THREE.Quaternion();
+    this._lf = makeFrame();
+  }
+
+  stepAmbient(s, camera) {
+    const t = uTime.value;
+    this.pigeons.update(t, s, (g) => this.shown[g.k] === g.lap, (g) => this.wedgeHidden(g.k, camera, -1), L);
+    // leaves: only in Autumn, fading in and out over the lap's first and last 10 m, and only
+    // while the camera is close enough to see them
+    const a = laps[1];
+    const fade = smoothstep(a.start, a.start + 10, s) * (1 - smoothstep(a.start + a.len - 10, a.start + a.len, s));
+    let size = 0;
+    if (fade > 0) {
+      const f = frameAt(s, this._lf);
+      const box = this.leaves.userData.uniforms;
+      box.uBox.value.copy(f.P).multiplyScalar(R + 2.2);
+      box.uUp.value.copy(f.P);
+      this._qi.copy(this.group.quaternion).invert();
+      const d = this._camLocal.copy(camera.position).applyQuaternion(this._qi).distanceTo(box.uBox.value);
+      size = fade * (1 - smoothstep(14, 24, d));
+      box.uSize.value = size;
+    }
+    this.leaves.visible = size > 0.01;
   }
 
   // Pick which lap's chunk each wedge shows. A wedge less than FAR laps ahead must show the lap
@@ -207,6 +276,7 @@ export class Planet {
         this.shown[k] = want;
       }
     }
+    this.stepAmbient(s, camera);
   }
 
   // A few points that stand for a chunk's outline: for each patch of the wedge, its highest
@@ -269,6 +339,79 @@ export class Planet {
     return true;
   }
 
+  // Landmarks, one place each: the Meadow fountain, the Autumn windmill, the Pipe lap's wind
+  // turbine and the windsock by the pipe's mouth. u > 0 is right of the road as you ride.
+  makeSpots() {
+    const spots = [[], [], []];
+    const f = makeFrame();
+    const add = (n, type, s, u, extra = {}) => {
+      frameAt(s, f);
+      const dir = surfacePoint(f, u, 0, new THREE.Vector3()).normalize();
+      const roadDir = f.P.clone();
+      let phi = Math.atan2(-dir.z, dir.y);
+      phi = f.phi + ((((phi - f.phi) % TAU) + TAU * 1.5) % TAU) - TAU / 2;
+      const sp = { type, n, s, u, dir, phi, psi: Math.asin(clamp(dir.x, -1, 1)), roadDir, flat: [], clear: 2, h0: 0, ...extra };
+      // the frame faces the road: z points from the spot towards the road's centre line
+      const toward = roadDir.clone().addScaledVector(dir, -roadDir.dot(dir)).normalize();
+      sp.toward = toward;
+      return sp;
+    };
+    const pondGap = (n, sp, r) => Math.min(Infinity, ...this.ponds[n].map((pd) => pd.dir.angleTo(sp.dir) * R - pd.r - r));
+    // fountain: right of the road between the funbox and the rollers, or the backup spot further on
+    const P = Props.FOUNTAIN;
+    let fo = null;
+    for (const s of [57, 74, 76]) {
+      const u = HALF_W + 1.7 + P.plazaR;
+      fo = add(0, 'fountain', s, u);
+      if (pondGap(0, fo, P.plazaR) >= 2) break;
+    }
+    frameAt(fo.s, f);
+    const edge = surfacePoint(f, HALF_W - 0.3, 0, new THREE.Vector3()).normalize();
+    fo.flat = [{ disc: fo.dir, r: P.plazaR + 0.25 }, { a: fo.dir, b: edge, w: 0.85 }];
+    fo.clear = P.plazaR + 0.3;
+    fo.h0 = 0.05;
+    spots[0].push(fo);
+    const info = {};
+    const settle = (sp, r) => {
+      sp.h0 = this.height(sp.n, sp.phi, sp.psi, info);
+      sp.flat = [{ disc: sp.dir, r }];
+      return sp;
+    };
+    spots[1].push(settle(add(1, 'windmill', 185, -11, { clear: 2.6 }), 1.7));
+    spots[2].push(settle(add(2, 'turbine', 338, 12, { clear: 1.4 }), 0.6));
+    spots[2].push(add(2, 'sock', tube.s0 - 2.2, 6.3, { clear: 0.6 }));
+    return spots;
+  }
+
+  // How far (m) the unit vector p is outside a landmark's flattened ground (0 or less: inside).
+  flatDist(sp, p) {
+    let d = Infinity;
+    for (const z of sp.flat) {
+      if (z.disc) d = Math.min(d, z.disc.angleTo(p) * R - z.r);
+      else {
+        _fa.subVectors(z.b, z.a);
+        const t = clamp(_fb.subVectors(p, z.a).dot(_fa) / _fa.lengthSq(), 0, 1);
+        d = Math.min(d, _fb.copy(z.a).addScaledVector(_fa, t).distanceTo(p) * R - z.w);
+      }
+    }
+    return d;
+  }
+
+  nearSpot(n, dir, clear) {
+    for (const sp of this.spots[n]) if (sp.dir.angleTo(dir) * R < sp.clear + clear) return true;
+    for (const sp of this.spots[n]) if (sp.flat.length > 1 && this.flatDist(sp, dir) < clear) return true;
+    return false;
+  }
+
+  // y = up at the spot, z = towards the road.
+  spotMatrix(sp, out = new THREE.Matrix4()) {
+    const y = sp.dir, z = sp.toward;
+    const x = new THREE.Vector3().crossVectors(y, z);
+    out.makeBasis(x, y, z);
+    out.setPosition(y.x * (R + sp.h0), y.y * (R + sp.h0), y.z * (R + sp.h0));
+    return out;
+  }
+
   makePonds(n, count) {
     const rnd = mulberry32(300 + n);
     const out = [];
@@ -297,12 +440,15 @@ export class Planet {
     const o = n * 17.3;
     const dist = Math.abs(psi - psiOf(phi)) * R;
     let hills = th.hill * (0.55 + 0.45 * nz(x * 1.7 + o, y * 1.7, z * 1.7)) * (0.6 + 0.4 * nz(x * 0.8 - o, y * 0.8 + 3, z * 0.8));
-    hills += th.bump * nz(x * 5.5 + o, y * 5.5, z * 5.5);
+    const bump = nz(x * 5.5 + o, y * 5.5, z * 5.5);
+    hills += th.bump * bump + 0.1 * nz(x * 12 - o, y * 12 + 5, z * 12);
     hills = Math.max(0, hills);
     const m = smoothstep(HALF_W + 0.8, HALF_W + 6.5, dist);
     let h = -0.2 + m * (hills + 0.2);
     info.rocky = 0;
     info.pond = 0;
+    info.paved = 0;
+    info.bump = bump * m;
     if (n === 2) {
       const s = sAtPhi(phi);
       const along = smoothstep(tube.s0 - 1, tube.s0 + 2.5, s) * (1 - smoothstep(tube.s1 - 2.5, tube.s1 + 1, s));
@@ -326,28 +472,51 @@ export class Planet {
         info.pond = Math.max(info.pond, k);
       }
     }
+    const spots = this.spots?.[n];
+    if (spots) {
+      for (const sp of spots) {
+        if (!sp.flat.length) continue;
+        const d = this.flatDist(sp, _p);
+        if (d < 2.2) {
+          h = lerp(h, sp.h0, 1 - smoothstep(0, 2.2, d));
+          if (sp.type === 'fountain') info.paved = Math.max(info.paved, 1 - smoothstep(-0.1, 0.15, d));
+        }
+      }
+    }
     const e = smoothstep(PSI_BAND, PSI_BAND - 0.18, Math.abs(psi));
     info.dist = dist;
     info.edge = e;
     return h * e;
   }
 
+  // Ground colour: the lap's three grass colours blended at two scales (about 9 m and 2.5 m),
+  // crests a step lighter and yellower, hollows a step darker and bluer, a worn dirt shoulder
+  // with a darker band where the grass starts, wet sand round the ponds.
   terrainColor(n, phi, psi, h, info, out) {
     const th = THEMES[n];
     pointAt(phi, psi, _p);
-    const nv = this.noise2(_p.x * 6 + n * 5, _p.y * 6, _p.z * 6);
-    out.copy(th.grass[0]).lerp(th.grass[1], clamp(0.5 + nv, 0, 1));
-    out.lerp(th.grass[2], clamp(h / (th.hill + 0.5), 0, 1) * 0.6);
+    const nb = this.noise2(_p.x * 2 + n * 5, _p.y * 2, _p.z * 2);
+    const nv = this.noise2(_p.x * 7.2 + n * 5, _p.y * 7.2, _p.z * 7.2);
+    out.copy(th.grass[0]).lerp(th.grass[1], clamp(0.5 + nb * 0.9 + nv * 0.6, 0, 1));
+    out.lerp(th.grass[2], clamp(h / (th.hill + 0.5), 0, 1) * 0.5);
+    out.lerp(th.crest, smoothstep(0.1, 0.55, info.bump) * 0.4);
+    out.lerp(th.hollow, smoothstep(-0.1, -0.55, info.bump) * 0.35);
     const dn = this.noise2(_p.x * 2.2 - n * 3, _p.y * 2.2 + 7, _p.z * 2.2);
-    if (dn > 0.3) out.lerp(th.dirt, smoothstep(0.3, 0.55, dn) * 0.6);
-    out.lerp(th.dirt, (1 - smoothstep(HALF_W - 0.1, HALF_W + 1.5, info.dist)) * 0.85);
+    if (dn > 0.3) out.lerp(th.dirt, smoothstep(0.3, 0.55, dn) * 0.45);
+    const band = smoothstep(HALF_W + 0.9, HALF_W + 1.3, info.dist) * (1 - smoothstep(HALF_W + 1.5, HALF_W + 1.9, info.dist));
+    out.multiplyScalar(1 - 0.12 * band);
+    out.lerp(th.dirt, (1 - smoothstep(HALF_W - 0.1, HALF_W + 1.3, info.dist)) * 0.8);
     if (info.rocky > 0) out.lerp(ROCK, info.rocky * 0.85);
-    if (info.pond > 0) out.lerp(SAND, smoothstep(0.0, 0.45, info.pond));
+    if (info.pond > 0) {
+      out.lerp(SAND, smoothstep(0.0, 0.45, info.pond));
+      out.lerp(WET, smoothstep(0.5, 0.62, info.pond));
+    }
+    if (info.paved > 0) out.lerp(GROUT, info.paved);
     out.lerp(CAP_GRASS, 1 - info.edge);
     return out;
   }
 
-  terrainMesh(n, phiA, phiB) {
+  terrainMesh(n, phiA, phiB, trees = []) {
     const nI = 16, nJ = 60;
     const pos = new Float32Array((nI + 1) * (nJ + 1) * 3);
     const col = new Float32Array((nI + 1) * (nJ + 1) * 3);
@@ -370,6 +539,20 @@ export class Planet {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setIndex(gridIndices(nI, nJ, false));
     geo.computeVertexNormals();
+    // steep slopes a little darker, and a soft darker circle in the shade under each tree
+    const nrm = geo.attributes.normal;
+    for (let i = 0, w2 = 0; i < pos.length / 3; i++, w2 += 3) {
+      _q.set(pos[w2], pos[w2 + 1], pos[w2 + 2]);
+      const r = _q.length();
+      const slope = 1 - (nrm.getX(i) * _q.x + nrm.getY(i) * _q.y + nrm.getZ(i) * _q.z) / r;
+      let k = 1 - 0.14 * smoothstep(0.06, 0.3, slope);
+      _q.divideScalar(r);
+      for (const t of trees) {
+        const d = t.angleTo(_q) * R;
+        if (d < 2) k *= 1 - 0.13 * (1 - smoothstep(0.6, 2, d));
+      }
+      col[w2] *= k; col[w2 + 1] *= k; col[w2 + 2] *= k;
+    }
     const mesh = new THREE.Mesh(geo, this.mats.terrain);
     mesh.receiveShadow = true;
     return mesh;
@@ -497,8 +680,13 @@ export class Planet {
     const sA = sAtPhi(phiA);
     const sB = sAtPhi(phiB);
     const rnd = mulberry32(1000 + n * 97 + k * 13);
+    const extra = { trees: [], grass: [] };
+    const deco = [];
+    if (n === 2) this.tubeParts(sA, sB, g, deco);
+    this.decorate(n, phiA, phiB, sA, sB, rnd, deco, extra);
+    this.landmarks(n, phiA, phiB, rnd, g, deco);
 
-    g.add(this.terrainMesh(n, phiA, phiB));
+    g.add(this.terrainMesh(n, phiA, phiB, extra.trees));
 
     const road = this.roadGeometry(sA, sB);
     if (road) {
@@ -514,16 +702,6 @@ export class Planet {
       g.add(m);
     }
 
-    const deco = [];
-    if (n === 2) this.tubeParts(sA, sB, g, deco);
-    this.decorate(n, phiA, phiB, sA, sB, rnd, deco);
-    if (deco.length) {
-      const m = new THREE.Mesh(this.finalize(deco), this.mats.deco);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      g.add(m);
-    }
-
     for (const pd of this.ponds[n]) {
       if (pd.phi < phiA || pd.phi >= phiB) continue;
       const w = new THREE.SphereGeometry(R - 0.5, 28, 3, 0, TAU, 0, (pd.r + 0.25) / R);
@@ -531,8 +709,102 @@ export class Planet {
       const wm = new THREE.Mesh(w, this.mats.water);
       wm.receiveShadow = true;
       g.add(wm);
+      // two sets of rings that grow and fade out of step, from two spots on the pond
+      for (let i = 0; i < 2; i++) {
+        const dir = this.nearDir(pd.dir, rnd() * pd.r * 0.45, rnd() * TAU);
+        const rip = ripples(2, 0.25, Math.min(2.0, pd.r * 0.75), 3.5, R - 0.5, i * 0.25 + rnd() * 0.1);
+        rip.matrixAutoUpdate = false;
+        placeMatrix(dir, -0.5 + 0.012, 0, 1, rip.matrix);
+        g.add(rip);
+      }
+      if (THEMES[n].lily) {
+        for (let i = 0; i < 3; i++) {
+          const dir = this.nearDir(pd.dir, (0.35 + 0.5 * rnd()) * (pd.r - 0.4), rnd() * TAU);
+          deco.push(Props.lilyPad(rnd).applyMatrix4(placeMatrix(dir, -0.5 + 0.02, rnd() * TAU, 1, _m)));
+        }
+      }
+    }
+
+    if (deco.length) {
+      const m = new THREE.Mesh(this.finalize(deco), this.mats.deco);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      g.add(m);
+    }
+    const grass = Props.grassField(extra.grass, rnd);
+    if (grass) {
+      grass.computeVertexNormals();
+      const m = new THREE.Mesh(grass, this.mats.deco);
+      m.receiveShadow = true;
+      g.add(m);
     }
     return g;
+  }
+
+  // A unit vector d metres from `dir` on the planet, in the compass direction `ang`.
+  nearDir(dir, d, ang) {
+    _ref.set(0, 1, 0);
+    if (Math.abs(dir.y) > 0.9) _ref.set(1, 0, 0);
+    const t = new THREE.Vector3().crossVectors(_ref, dir).normalize();
+    const b = new THREE.Vector3().crossVectors(dir, t);
+    const a = d / R;
+    return dir.clone().multiplyScalar(Math.cos(a)).addScaledVector(t, Math.sin(a) * Math.cos(ang)).addScaledVector(b, Math.sin(a) * Math.sin(ang)).normalize();
+  }
+
+  // The landmarks that stand in this wedge: their stone and wood go into `deco`, their moving
+  // parts are meshes of their own. Moving parts that reach beyond the still ones add probe points.
+  landmarks(n, phiA, phiB, rnd, g, deco) {
+    const extraProbes = [];
+    const local = (M, x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(M);
+    for (const sp of this.spots[n]) {
+      if (sp.phi < phiA || sp.phi >= phiB) continue;
+      const M = this.spotMatrix(sp);
+      const moving = (mesh, offset) => {
+        mesh.matrixAutoUpdate = false;
+        mesh.matrix.copy(M);
+        if (offset) mesh.matrix.multiply(new THREE.Matrix4().makeTranslation(...offset));
+        g.add(mesh);
+        return mesh;
+      };
+      if (sp.type === 'fountain') {
+        const P = Props.FOUNTAIN;
+        const rs = R + sp.h0;
+        const pathLen = sp.u - HALF_W - P.plazaR + 0.1;
+        deco.push(Props.plaza(rnd, P.outerR + 0.02, P.plazaR, rs, 0.85 / P.plazaR).applyMatrix4(M));
+        deco.push(Props.path(rnd, P.plazaR - 0.05, pathLen, 1.6, rs).applyMatrix4(M));
+        deco.push(Props.fountainBase(rnd).applyMatrix4(M));
+        // two benches on the plaza's edge, facing the water
+        for (const a of [Math.PI / 2 + 1.25, Math.PI / 2 - 1.25]) {
+          const r = (P.outerR + P.plazaR) / 2 + 0.05;
+          const bm = new THREE.Matrix4().makeRotationY(Math.atan2(-Math.cos(a), -Math.sin(a)));
+          bm.setPosition(Math.cos(a) * r, 0.045 - (r * r) / (2 * rs), Math.sin(a) * r);
+          deco.push(Props.bench().applyMatrix4(bm).applyMatrix4(M));
+        }
+        moving(fountainWater(this.mats.water));
+        extraProbes.push(local(M, 0, P.jetTop, 0));
+      } else if (sp.type === 'windmill') {
+        deco.push(Props.windmill(rnd).applyMatrix4(M));
+        const hub = Props.WINDMILL.hub;
+        moving(new THREE.Mesh(Props.windmillSails(rnd), this.mats.sails), hub);
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * TAU, r = Props.WINDMILL.sail + 0.15;
+          extraProbes.push(local(M, hub[0] + Math.cos(a) * r, hub[1] + Math.sin(a) * r, hub[2]));
+        }
+      } else if (sp.type === 'turbine') {
+        deco.push(Props.turbine(rnd).applyMatrix4(M));
+        const hub = Props.TURBINE.hub;
+        moving(new THREE.Mesh(Props.turbineBlades(), this.mats.blades), hub);
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * TAU, r = Props.TURBINE.blade + 0.1;
+          extraProbes.push(local(M, hub[0] + Math.cos(a) * r, hub[1] + Math.sin(a) * r, hub[2]));
+        }
+      } else if (sp.type === 'sock') {
+        deco.push(Props.flagPole(3.3).applyMatrix4(M));
+        moving(windsock(3.3));
+        extraProbes.push(local(M, 1.3, 3.1, 0), local(M, -1.3, 3.1, 0), local(M, 0, 3.1, 1.3), local(M, 0, 3.1, -1.3));
+      }
+    }
+    if (extraProbes.length) g.userData.extraProbes = extraProbes;
   }
 
   roadGeometry(sA, sB) {
@@ -772,13 +1044,16 @@ export class Planet {
     deco.push(Props.paint(capStone, '#9f988c'));
   }
 
-  decorate(n, phiA, phiB, sA, sB, rnd, out) {
+  decorate(n, phiA, phiB, sA, sB, rnd, out, extra) {
     const th = THEMES[n];
     const maxPsi = PSI_BAND - 0.06;
     const area = R * R * (phiB - phiA) * 2 * Math.sin(maxPsi);
     const info = {};
+    const okAt = (dir, clear) => !this.ponds[n].some((pd) => dir.angleTo(pd.dir) * R < pd.r + 0.8) && !this.nearSpot(n, dir, clear);
     for (const [type, density] of th.props) {
-      const count = Math.round(area * density * (0.7 + rnd() * 0.6));
+      // flowers grow in beds of 5 to 9 of one colour (same number of flowers in all)
+      const per = type === 'flower' ? 7 : 1;
+      const count = Math.round((area * density * (0.7 + rnd() * 0.6)) / per);
       for (let i = 0; i < count; i++) {
         for (let attempt = 0; attempt < 6; attempt++) {
           const phi = phiA + rnd() * (phiB - phiA);
@@ -793,11 +1068,24 @@ export class Planet {
           }
           pointAt(phi, psi, _q);
           const dir = _q.clone();
-          if (this.ponds[n].some((pd) => dir.angleTo(pd.dir) * R < pd.r + 0.8)) continue;
+          if (!okAt(dir, clear)) continue;
+          if (type === 'flower') {
+            const petal = Props.FLOWER_COLORS[Math.floor(rnd() * Props.FLOWER_COLORS.length)];
+            const nf = 5 + Math.floor(rnd() * 5);
+            for (let j = 0; j < nf; j++) {
+              const fd = this.nearDir(dir, Math.sqrt(rnd()) * 0.75, rnd() * TAU);
+              const fpsi = Math.asin(clamp(fd.x, -1, 1));
+              if (Math.abs(fpsi - psiOf(phi)) * R < HALF_W + clear || !okAt(fd, clear)) continue;
+              const fh = this.height(n, phi, fpsi, info);
+              out.push(Props.flower(rnd, petal).applyMatrix4(placeMatrix(fd, fh - 0.03, rnd() * TAU, 0.85 + rnd() * 0.35, _m)));
+            }
+            break;
+          }
           const h = this.height(n, phi, psi, info);
           const geo = this.prop(type, rnd, th);
           geo.applyMatrix4(placeMatrix(dir, h - 0.04, rnd() * TAU, 0.8 + rnd() * 0.45, _m));
           out.push(geo);
+          if (type === 'roundTree' || type === 'birch' || type === 'pine') extra.trees.push(dir);
           break;
         }
       }
@@ -818,8 +1106,35 @@ export class Planet {
         out.push(geo);
       }
     }
-    // roadside bits
+    // grass tufts in the strip the close camera sees (3 to 9 m from the road's centre), and a
+    // few pebbles on the dirt shoulders
     const f = this.frame;
+    const tc = new THREE.Color();
+    for (let s = sA; s < sB; s += 1 / 18) {
+      const side = rnd() < 0.5 ? -1 : 1;
+      const u = side * (3 + 6 * rnd());
+      const sj = s + rnd() / 18;
+      if (n === 2 && sj > tube.s0 - 3 && sj < tube.s1 + 3 && Math.abs(u) < TUBE_R + 2.5) continue;
+      frameAt(sj, f);
+      const dir = surfacePoint(f, u, 0, new THREE.Vector3()).normalize();
+      const psi = Math.asin(clamp(dir.x, -1, 1));
+      if (Math.abs(psi) > PSI_BAND - 0.08 || !okAt(dir, 0.3)) continue;
+      const h = this.height(n, f.phi, psi, info);
+      if (info.pond > 0.3 || info.paved > 0 || info.rocky > 0.4) continue;
+      this.terrainColor(n, f.phi, psi, h, info, tc);
+      const base = tc.clone().multiplyScalar(0.85);
+      extra.grass.push({ m: placeMatrix(dir, h - 0.02, rnd() * TAU, 1, new THREE.Matrix4()), base, tip: th.tip, h: 0.24, n: 3 + Math.floor(rnd() * 3) });
+    }
+    for (let s = sA; s < sB; s += 1.4) {
+      if (n === 2 && s > tube.s0 - 1 && s < tube.s1 + 1) continue;
+      frameAt(s + rnd(), f);
+      const side = rnd() < 0.5 ? -1 : 1;
+      const dir = surfacePoint(f, side * (HALF_W + 0.35 + rnd() * 0.9), 0, new THREE.Vector3()).normalize();
+      const h = this.height(n, f.phi, Math.asin(clamp(dir.x, -1, 1)), info);
+      if (!okAt(dir, 0.2)) continue;
+      out.push(Props.pebbles(rnd).applyMatrix4(placeMatrix(dir, h - 0.02, rnd() * TAU, 1, _m)));
+    }
+    // roadside bits
     for (const ft of features) {
       if (ft.s0 - 1.2 < sA || ft.s0 - 1.2 >= sB || ft.type === 'rollers') continue;
       frameAt(ft.s0 - 1.2, f);
@@ -834,6 +1149,7 @@ export class Planet {
         if (s < sA || s >= sB) continue;
         frameAt(s, f);
         const side = Math.round(s) % 2 ? 1 : -1;
+        if (this.nearSpot(n, surfacePoint(f, side * (HALF_W + 1.5), 0, _q).normalize(), 1.2)) continue;
         const geo = Props.bench();
         geo.applyMatrix4(roadMatrix(f, side * (HALF_W + 1.5), -0.05, side > 0, _m));
         out.push(geo);
@@ -865,7 +1181,7 @@ export class Planet {
       case 'pine': return Props.pine(rnd, th.leaves);
       case 'bush': return Props.bush(rnd, th.leaves);
       case 'flower': return Props.flower(rnd);
-      case 'rock': return Props.rock(rnd);
+      case 'rock': return Props.rock(rnd, undefined, th.moss);
       case 'boulder': return Props.boulder(rnd);
       case 'pumpkin': return Props.pumpkin(rnd);
       case 'hayBale': return Props.hayBale(rnd);

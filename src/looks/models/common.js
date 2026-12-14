@@ -1,4 +1,4 @@
-// Shared by the eight character models: today's outfit colours, the board, and two small
+// Shared by the character models (model7.js and yours.js): outfit colours, the board, and two small
 // placement helpers. Each model builds its own meshes in its own file.
 import * as THREE from 'three';
 import * as P from '../parts.js';

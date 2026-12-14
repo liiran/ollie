@@ -2,7 +2,7 @@
 // hands and skin as Chunky (model7.js); new clothes:
 // - hat: a black knit earflap hat with thin light-grey lines knitted round it (an original pattern
 //   of flowing lines; no logo, no text), a rib binding, braided black and grey cords with tassels
-//   from the flaps and the crown. chunky.html can also show a skullcap, beanie or backwards cap.
+//   from the flaps and the crown. A skullcap, beanie and backwards cap are kept below too.
 // - crewneck: a washed navy sweatshirt, roomier than a regular fit, dropped shoulders, a small V
 //   stitch under a ribbed collar, ribbed cuffs and hem that bunch at the wrists and waist
 // - jeans: dark raw indigo denim, very wide and straight from the hip, long enough to stack and pool
@@ -151,7 +151,7 @@ function skullcap(R, knit, edgeColor) {
   return g.toNonIndexed();
 }
 
-// ---- the hats to choose from on chunky.html (the game wears the skullcap above until one is picked).
+// ---- other hats (the game wears the earflap hat; set `hat` on the model to try another).
 // shell(): a knit or cloth shell over Chunky's head, like skullcap() but laid out by angle round the
 // head (a = 0 at the face, PI at the back), so its edge can hold the brow line across the whole
 // face and drop away only past the temples. Spec:
@@ -552,7 +552,7 @@ const yours = {
       ...[1, -1].map((z) => cap(0.0045, 0.03, [0.142, L - 0.014, z * 0.009], [z * 0.5, 0, 0.7], O.sweatL, 6)),
     ];
 
-    // ---- head: Chunky's face under the hat (the earflap hat unless chunky.html picks another)
+    // ---- head: Chunky's face under the hat (the earflap hat unless `hat` names another)
     const head = chunkyFace(R);
     const hat = HATS[this.hat || 'earflap'](R);
     head.push(...hat.geo);
@@ -598,5 +598,5 @@ const yours = {
   },
 };
 export default yours;
-// the same outfit with another hat (chunky.html's Hat choice): 'earflap' (the game's), 'skullcap', 'beanie' or 'cap'
+// the same outfit with another hat, for trying them out: 'earflap' (the game's), 'skullcap', 'beanie' or 'cap'
 export const withHat = (hat) => ({ ...yours, hat });

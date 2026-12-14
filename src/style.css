@@ -32,78 +32,81 @@ body { font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Sego
 #combo { font-weight: 700; font-size: 14px; color: #ffe07a; min-height: 18px; }
 #best { font-weight: 700; font-size: 13px; opacity: 0.8; }
 
-/* pop-ups sit above the skater in the far view, with a dark sticker outline so they read on sky and road.
-   The stack's bottom edge is fixed at 20% of the height and it grows upwards (two at most, see Hud.popup),
-   so the newest is nearest the action and a second one never lands on the skater. */
-#popups { position: absolute; bottom: 80%; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.pop { text-align: center; animation: pop 1.7s cubic-bezier(.2,.9,.3,1.2) forwards; }
+/* Trick pop-ups and the air strip (U3): small, one line each, high up near the top centre, clear of the skater in the
+   far view (about 20% down) and the close view (about 40% down). The stack's bottom edge sits at 12% of the height and
+   grows upwards: the air strip in the bottom slot, at most two landing pop-ups above it. A chain is one line
+   ("Kickflip + Heelflip +430 x2") that gets a little smaller the more tricks it names (--k, set in Hud.showPop). */
+#popups { position: absolute; bottom: 88%; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.pop {
+  --k: 1;
+  text-align: center; white-space: nowrap; font-size: calc(clamp(15px, 0.55vw + 9px, 20px) * var(--k));
+  animation: pop 1.1s cubic-bezier(.2,.9,.3,1.2) forwards;
+}
 .pop b {
-  display: block; font-weight: 900; font-size: clamp(28px, 2vw + 8px, 40px); letter-spacing: 0.3px;
-  text-shadow: 0 3px 0 #22304a, 2px 0 0 #22304a, -2px 0 0 #22304a, 0 -2px 0 #22304a,
-    2px 2px 0 #22304a, -2px 2px 0 #22304a, 0 8px 18px rgba(10,20,40,.35);
+  font-weight: 900; letter-spacing: 0.2px;
+  text-shadow: 0 1.5px 0 #22304a, 1.5px 0 0 #22304a, -1.5px 0 0 #22304a, 0 -1.5px 0 #22304a, 0 4px 10px rgba(10,20,40,.3);
 }
 .pop span {
-  display: block; font-weight: 700; font-size: 17px; color: #ffe07a;
-  text-shadow: 0 2px 0 #22304a, 1.5px 0 0 #22304a, -1.5px 0 0 #22304a, 0 -1.5px 0 #22304a, 0 6px 12px rgba(10,20,40,.3);
+  margin-left: 0.45em; font-weight: 800; font-size: 0.85em; color: #ffe07a; font-variant-numeric: tabular-nums;
+  text-shadow: 0 1.5px 0 #22304a, 1.2px 0 0 #22304a, -1.2px 0 0 #22304a, 0 -1.2px 0 #22304a;
 }
-.pop.big b { font-size: clamp(38px, 2.8vw + 10px, 54px); color: #ffd84a; }
+.pop.big b { color: #ffd84a; }
 .pop.grind b { color: #7fe3ff; }
 .pop.bail b { color: #ff6b5a; }
 @keyframes pop {
-  0% { opacity: 0; transform: translateY(14px) scale(0.6); }
-  12% { opacity: 1; transform: translateY(0) scale(1.08); }
-  22% { transform: scale(1); }
-  75% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-26px) scale(0.96); }
+  0% { opacity: 0; transform: translateY(8px) scale(0.7); }
+  14% { opacity: 1; transform: translateY(0) scale(1.06); }
+  24% { transform: scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-12px) scale(0.97); }
 }
 
-/* The air strip (U2, D25): the bottom slot of the pop-up stack, 12 px above its anchor so it clears the far-view
-   skater's head; older pop-ups stack above it. Yellow ring = still going, green chip with a tick = safe to land. */
-#air { position: relative; display: flex; justify-content: center; align-items: center; gap: 8px; margin-bottom: 12px; text-shadow: none; }
+/* The air strip (U2, D25): yellow ring = still going, green chip with a tick = safe to land. Sized in em from one
+   font size (smaller with more chips, --k set in Hud.setAir). */
+#air {
+  --k: 1;
+  position: relative; display: flex; justify-content: center; align-items: center; gap: 0.5em; margin-bottom: 4px;
+  font-size: calc(clamp(11px, 0.3vw + 7px, 13px) * var(--k)); text-shadow: none;
+}
+#air.hidden { display: none; }
 /* a refused key: a small grey line of its own just under the chips ("heelflip: too late"), fading out.
    Out of the flow, so the chips don't move when it comes and goes. */
 #air .note {
-  position: absolute; top: 100%; left: 0; right: 0; margin-top: 3px; text-align: center; white-space: nowrap; font-weight: 700; font-size: 13px; color: rgba(255,255,255,0.85);
+  position: absolute; top: 100%; left: 0; right: 0; margin-top: 2px; text-align: center; white-space: nowrap;
+  font-weight: 700; font-size: 1em; color: rgba(255,255,255,0.85);
   text-shadow: 0 1px 0 #22304a, 1px 0 0 #22304a, -1px 0 0 #22304a, 0 -1px 0 #22304a;
   animation: notefade 0.8s linear forwards;
 }
 @keyframes notefade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
-/* a key heard but waiting for the flip that is turning */
-#air .chip.wait { background: rgba(20,32,48,0.38); color: rgba(255,255,255,0.6); font-weight: 700; }
-#air .chip.wait .ring { background: none; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.35); -webkit-mask: none; mask: none; }
-#air.hidden { display: none; }
 #air .chip {
-  display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px 0 6px; border-radius: 99px;
-  background: rgba(20,32,48,0.62); backdrop-filter: blur(4px); font-weight: 800; font-size: 16px; color: #fff;
-  box-shadow: 0 2px 0 rgba(0,0,0,0.25); white-space: nowrap; animation: airin 0.16s ease-out;
+  display: inline-flex; align-items: center; gap: 0.4em; height: 2em; padding: 0 0.75em 0 0.35em; border-radius: 99px;
+  background: rgba(20,32,48,0.62); backdrop-filter: blur(4px); font-weight: 800; font-size: 1em; color: #fff;
+  box-shadow: 0 1px 0 rgba(0,0,0,0.25); white-space: nowrap; animation: airin 0.16s ease-out;
 }
 #air .ring {
-  width: 20px; height: 20px; border-radius: 50%;
+  width: 1.35em; height: 1.35em; border-radius: 50%;
   background: conic-gradient(#ffe07a calc(var(--p, 0) * 1turn), rgba(255,255,255,0.22) 0);
-  -webkit-mask: radial-gradient(circle, transparent 5px, #000 6px); mask: radial-gradient(circle, transparent 5px, #000 6px);
+  -webkit-mask: radial-gradient(circle, transparent 0.32em, #000 0.4em); mask: radial-gradient(circle, transparent 0.32em, #000 0.4em);
 }
 #air .chip.ok { background: rgba(38,128,72,0.85); }
 #air .chip.ok .ring { background: #fff; -webkit-mask: none; mask: none; display: grid; place-items: center; }
-#air .chip.ok .ring::after { content: '\2713'; color: #1f7a45; font-size: 14px; font-weight: 900; line-height: 20px; }
+#air .chip.ok .ring::after { content: '\2713'; color: #1f7a45; font-size: 0.95em; font-weight: 900; line-height: 1.35em; }
+/* a key heard but waiting for the flip that is turning */
+#air .chip.wait { background: rgba(20,32,48,0.38); color: rgba(255,255,255,0.6); font-weight: 700; }
+#air .chip.wait .ring { background: none; box-shadow: inset 0 0 0 1.5px rgba(255,255,255,0.35); -webkit-mask: none; mask: none; }
 #air .pts {
-  margin-left: 4px; font-weight: 800; font-size: 16px; color: #ffe07a; font-variant-numeric: tabular-nums;
-  text-shadow: 0 2px 0 #22304a, 1.5px 0 0 #22304a, -1.5px 0 0 #22304a, 0 -1.5px 0 #22304a;
+  margin-left: 0.15em; font-weight: 800; font-size: 1.05em; color: #ffe07a; font-variant-numeric: tabular-nums;
+  text-shadow: 0 1.5px 0 #22304a, 1.2px 0 0 #22304a, -1.2px 0 0 #22304a, 0 -1.2px 0 #22304a;
 }
 #air .hint {
-  display: inline-flex; align-items: center; gap: 10px; height: 28px; padding: 0 12px; border-radius: 99px;
-  background: rgba(20,32,48,0.45); font-weight: 700; font-size: 13px; color: #ffe07a; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 0.7em; height: 2em; padding: 0 0.8em; border-radius: 99px;
+  background: rgba(20,32,48,0.45); font-weight: 700; font-size: 1em; color: #ffe07a; white-space: nowrap;
   animation: airin 0.16s ease-out;
 }
-#air .hint kbd { margin: 0 3px 0 0; }
-#air .charge { width: 96px; height: 8px; border-radius: 99px; background: rgba(20,32,48,0.62); overflow: hidden; }
+#air .hint kbd { min-width: 1.5em; padding: 0 0.35em; margin: 0 0.2em 0 0; font-size: 0.9em; line-height: 1.5em; border-radius: 4px; }
+#air .charge { width: 6em; height: 0.5em; border-radius: 99px; background: rgba(20,32,48,0.62); overflow: hidden; }
 #air .charge i { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: #ffe07a; border-radius: 99px; }
-#air .charge.full { box-shadow: 0 0 0 2px #ffe07a; }
-@media (min-width: 1600px) {
-  #air .chip { height: 36px; font-size: 19px; padding: 0 14px 0 7px; gap: 8px; }
-  #air .ring { width: 24px; height: 24px; }
-  #air .chip.ok .ring::after { font-size: 16px; line-height: 24px; }
-  #air .pts { font-size: 19px; }
-}
+#air .charge.full { box-shadow: 0 0 0 1.5px #ffe07a; }
 @keyframes airin { 0% { opacity: 0; transform: scale(0.7); } 100% { opacity: 1; transform: scale(1); } }
 
 #speed { position: absolute; left: 22px; bottom: 22px; width: 180px; height: 9px; border-radius: 99px; background: rgba(20,32,48,0.30); overflow: hidden; }

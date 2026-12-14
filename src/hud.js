@@ -129,6 +129,9 @@ export class Hud {
     if (key !== this.airKey) {
       this.airKey = key;
       this.airEl.classList.toggle('hidden', !kind);
+      // smaller as the chain grows
+      const n = chips.length + (waiting ? 1 : 0);
+      this.airEl.style.setProperty('--k', n >= 3 ? 0.92 : 1);
       const noteHtml = note ? `<span class="note">${note}</span>` : '';
       if (kind === 'chips') {
         this.airEl.innerHTML = chips.map((c) => `<span class="chip${c.ok ? ' ok' : ''}"><span class="ring"></span>${c.name}</span>`).join('')
@@ -179,6 +182,9 @@ export class Hud {
   // (Re)fills a pop-up, puts it at the bottom of the stack and starts its animation and timer over.
   showPop(el, title, sub) {
     el.innerHTML = `<b>${title}</b>${sub ? `<span>${sub}</span>` : ''}`;
+    // one line; a chain gets a little smaller the more tricks it names, the big jump a little bigger
+    const n = String(title).split(' + ').length;
+    el.style.setProperty('--k', el.classList.contains('big') ? 1.15 : n >= 3 ? 0.86 : n === 2 ? 0.93 : 1);
     el.remove();
     // the air line (#air) stays the last child, in the slot nearest the skater; pop-ups stack above it
     const pops = this.popups.querySelectorAll('.pop');
@@ -188,7 +194,7 @@ export class Hud {
     void el.offsetWidth;
     el.style.animation = '';
     clearTimeout(el.popTimer);
-    el.popTimer = setTimeout(() => el.remove(), 1700);
+    el.popTimer = setTimeout(() => el.remove(), 1100);
   }
 
   setLap(name) {

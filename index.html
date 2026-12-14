@@ -14,12 +14,29 @@
     <div id="hud">
       <div id="title"><span class="logo">ollie</span><span id="lap"></span></div>
       <div id="score"><div id="points">0</div><div id="best"></div><div id="combo"></div></div>
-      <div id="popups"></div>
+      <div id="popups"><div id="air" class="hidden"><b></b><i><u></u></i></div></div>
       <div id="speed"><div id="speedfill"></div></div>
+      <!-- controls card: each key once at the top of its column, its ground job and its air job straight under it -->
       <div id="help">
-        <div class="row"><kbd>W</kbd><kbd>↑</kbd> push <span class="dot">·</span> <kbd>S</kbd><kbd>↓</kbd> brake <span class="dot">·</span> <kbd>A</kbd><kbd>D</kbd> carve <span class="dot">·</span> hold <kbd>Space</kbd>, let go to ollie</div>
-        <div class="row">after an ollie: <kbd>W</kbd> kickflip <kbd>S</kbd> heelflip <kbd>A</kbd> shove-it <kbd>D</kbd> tre flip <kbd>Q</kbd><kbd>E</kbd> spin <kbd>F</kbd> backflip</div>
-        <div class="row">land on a rail to grind <span class="dot">·</span> drag to look <span class="dot">·</span> scroll or <kbd>C</kbd> zoom <span class="dot">·</span> <kbd>T</kbd> to the pipe <span class="dot">·</span> <kbd>R</kbd> restart <span class="dot">·</span> <kbd>H</kbd> hide</div>
+        <div class="hgrid">
+          <span></span>
+          <span class="k"><kbd>W</kbd><kbd>↑</kbd></span>
+          <span class="k"><kbd>S</kbd><kbd>↓</kbd></span>
+          <span class="k"><kbd>A</kbd><kbd>←</kbd></span>
+          <span class="k"><kbd>D</kbd><kbd>→</kbd></span>
+          <span class="k"><kbd class="wide">Space</kbd></span>
+          <span class="k"><kbd>Q</kbd><kbd>E</kbd></span>
+          <span class="k"><kbd>F</kbd></span>
+
+          <span class="lab">on the ground</span>
+          <span>push</span><span>brake</span><span>turn left</span><span>turn right</span><span>ollie</span><span></span><span></span>
+
+          <span class="lab air">in the air</span>
+          <span class="air">kickflip</span><span class="air">heelflip</span><span class="air">shove-it</span><span class="air">tre flip</span><span></span><span class="air">spin</span><span class="air">backflip</span>
+        </div>
+        <div class="hother">
+          <span><kbd>C</kbd> camera</span><span><kbd>T</kbd> skip to the pipe</span><span><kbd>R</kbd> restart</span><span><kbd>H</kbd> hide</span>
+        </div>
       </div>
       <div id="helppill" class="hidden"><kbd>H</kbd> controls</div>
     </div>

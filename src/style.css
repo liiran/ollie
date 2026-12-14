@@ -57,16 +57,70 @@ body { font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Sego
   100% { opacity: 0; transform: translateY(-26px) scale(0.96); }
 }
 
+/* The air line (U2): the bottom slot of the pop-up stack, nearest the skater, only while in the air.
+   Trick yellow while a trick is going (a bar under it fills as it turns), green with a tick once landing is safe. */
+#air { text-align: center; animation: airin 0.18s ease-out; }
+#air.hidden { display: none; }
+#air b {
+  display: block; font-weight: 900; font-size: clamp(20px, 1.2vw + 8px, 28px); color: #ffe07a; letter-spacing: 0.3px;
+  text-shadow: 0 2px 0 #22304a, 1.5px 0 0 #22304a, -1.5px 0 0 #22304a, 0 -1.5px 0 #22304a,
+    1.5px 1.5px 0 #22304a, -1.5px 1.5px 0 #22304a, 0 6px 14px rgba(10,20,40,.3);
+}
+#air i {
+  display: block; width: 96px; height: 6px; margin: 4px auto 0; border-radius: 99px; overflow: hidden;
+  background: rgba(20,32,48,0.55); box-shadow: 0 0 0 1.5px #22304a;
+}
+#air u { display: block; height: 100%; width: 0; background: #ffe07a; border-radius: 99px; }
+#air.safe b { color: #8ef0a0; }
+#air.safe u { background: #8ef0a0; }
+@keyframes airin { 0% { opacity: 0; transform: scale(0.7); } 100% { opacity: 1; transform: scale(1); } }
+
 #speed { position: absolute; left: 22px; bottom: 22px; width: 180px; height: 9px; border-radius: 99px; background: rgba(20,32,48,0.30); overflow: hidden; }
 #speedfill { height: 100%; width: 0; background: linear-gradient(90deg, #ffd25a, #ff7a3c); border-radius: 99px; }
 
+/* The controls card (D24): a key grid. Row 1 the keys, row 2 what each does on the ground, row 3 in the air
+   (trick yellow, like everything airborne), so "W: push, kickflip in the air" reads top to bottom in one column.
+   Every column is the same width and every row the same height, so it all lines up. Then a thin rule and the rest. */
 #help {
-  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: min(620px, 92vw);
-  background: rgba(20,32,48,0.42); backdrop-filter: blur(6px); border-radius: 14px; padding: 8px 14px;
-  font-size: 12px; font-weight: 600; line-height: 1.75; text-align: center; text-shadow: none; white-space: normal;
+  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: min(700px, 96vw);
+  background: rgba(20,32,48,0.50); backdrop-filter: blur(6px); border-radius: 14px; padding: 10px 18px 9px;
+  font-size: 13px; font-weight: 600; text-align: left; text-shadow: none;
   transition: opacity 0.2s, visibility 0s;
 }
-#help .dot { opacity: 0.5; margin: 0 4px; }
+#help .hgrid {
+  display: grid; grid-template-columns: auto repeat(7, var(--col, 72px)); column-gap: 8px;
+  align-items: center; justify-items: center;
+}
+#help .hgrid > span { height: 26px; line-height: 26px; white-space: nowrap; }
+#help .hgrid .k kbd { margin: 0 1px; }
+#help .hgrid .lab {
+  justify-self: start; padding-right: 4px;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; opacity: 0.6;
+}
+#help .hgrid .air { color: #ffe07a; }
+#help .hgrid .lab.air { opacity: 0.85; }
+#help kbd.wide { min-width: 54px; }
+#help .hother {
+  display: flex; justify-content: center; gap: 22px; margin-top: 6px; padding-top: 6px;
+  border-top: 1px solid rgba(255,255,255,0.14); font-size: 12px; line-height: 24px; opacity: 0.85; white-space: nowrap;
+}
+#help .hother kbd { margin: 0 4px 0 0; }
+/* Narrow screens: a centred card would cover the speed bar (bottom left), so sit at the right, where the pill
+   goes (the pill is hidden while the card is up), with slightly narrower columns. */
+@media (max-width: 1100px) {
+  #help { left: auto; right: 14px; transform: none; }
+  #help .hgrid { --col: 64px; column-gap: 6px; }
+}
+/* big screens: one step bigger, so it doesn't read tiny at 1080p */
+@media (min-width: 1600px) {
+  #help { max-width: min(820px, 96vw); }
+  #help .hgrid { --col: 82px; }
+  #help .hgrid > span { font-size: 15px; height: 30px; line-height: 30px; }
+  #help .hother { font-size: 13px; }
+}
+@media (max-width: 760px) {
+  #help { bottom: 40px; right: 50%; transform: translateX(50%); }
+}
 #helppill {
   position: absolute; right: 22px; bottom: 18px; padding: 4px 10px 4px 6px; border-radius: 99px;
   background: rgba(20,32,48,0.38); backdrop-filter: blur(4px); font-weight: 700; font-size: 12px; line-height: 20px;

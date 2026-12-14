@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newRide, track, brief } from './game.mjs';
-import { rideLoop, findFlat, ollieOnFlat } from '../../tools/scenarios.mjs';
+import { rideLoop, findFlat, ollieOnFlat, tapPush } from '../../tools/scenarios.mjs';
 
 const lap1 = track.laps[0];
 const flatAt = findFlat(newRide(), lap1.start, lap1.start + lap1.len - 20, 16);
@@ -54,7 +54,7 @@ test('a trick started too late makes you fall and scores nothing', (t) => {
   assert.equal(late.scoreGained, 0, 'a fall should not score');
 });
 
-test('[T1] if you roll to a stop on a ramp, pushing gets you going again', { todo: 'known bug T1: expected to fail until it is fixed' }, (t) => {
+test('[T1] if you roll to a stop on a ramp, pushing gets you going again', (t) => {
   // Coast with no keys from a start every 10 m round the loop. Wherever you end up stopped,
   // hold W for 5 s: you should move again, forwards or back down the ramp.
   const trapped = [];
@@ -72,4 +72,14 @@ test('[T1] if you roll to a stop on a ramp, pushing gets you going again', { tod
   }
   t.diagnostic(`coasting stopped ${stops} of ${Math.ceil(track.L / 10)} rides; trapped: ${JSON.stringify(trapped)}`);
   assert.equal(trapped.length, 0, `stuck for good after holding W 5 s at s = ${[...new Set(trapped.map((x) => x.stoppedAt))].join(', ')}`);
+});
+
+test('[A3] tapping W to push through lap 1 never starts a flip or makes you fall', { todo: 'triage A3 (finding P4): expected to fail until A3 is done' }, (t) => {
+  // W is push on the ground and kickflip in the air. Rolling off ramps while tap-pushing
+  // (no Space, so no ollie) must not turn a push into a kickflip.
+  const r = tapPush(newRide(), { down: 0.25, up: 0.15, seconds: 16 });
+  t.diagnostic(brief(r));
+  assert.ok(r.airs > 0 && r.pressesInAir > 0, 'the ride should leave the ground off a ramp with W pressed in the air');
+  assert.equal(r.flipsStarted, 0, 'a W tap to push started a kickflip in an air you did not ollie into');
+  assert.equal(r.bails, 0, `fell at s = ${r.bailedAt.join(', ')}`);
 });

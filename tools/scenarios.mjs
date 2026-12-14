@@ -28,12 +28,12 @@ export function rideLoop(o, held = { up: true }, opts = {}) {
   while (dist < L + extra && t < maxSeconds) {
     o.sim(dt, held);
     t += dt;
-    const ds = (((g.s - last) % L) + L) % L;
+    const ds = ((((g.s - last) % L) + 1.5 * L) % L) - L / 2; // signed: you can roll backwards
     dist += ds;
     last = g.s;
     if (loopSeconds === null && dist >= L) loopSeconds = t;
     if (t > 3) minSpeed = Math.min(minSpeed, g.v);
-    stall = ds < 0.5 * dt ? stall + dt : 0; // slower than 0.5 m/s
+    stall = Math.abs(ds) < 0.5 * dt ? stall + dt : 0; // slower than 0.5 m/s
     longestStall = Math.max(longestStall, stall);
     if (g.bailT > 0 && !wasBail) bails++;
     wasBail = g.bailT > 0;
@@ -202,7 +202,7 @@ export function rideLoopWatchingSwaps(o, az = 0, el = 0, opts = {}) {
       const sw = Math.sin(i * 0.05);
       const steer = sw > 0.6 ? { right: true } : sw < -0.6 ? { left: true } : {};
       o.sim(1 / 30, { up: true, ...steer });
-      dist += (((g.s - last) % o.L) + o.L) % o.L;
+      dist += ((((g.s - last) % o.L) + 1.5 * o.L) % o.L) - o.L / 2;
       last = g.s;
       steps++;
       const phi = T.phiAtS(g.s);
@@ -223,4 +223,35 @@ export function rideLoopWatchingSwaps(o, az = 0, el = 0, opts = {}) {
     o.rig.dragEl = 0;
   }
   return { az, el, steps, loops: dist / o.L, swaps, visibleSwaps, examples, nearWrong, stats: { ...P.stats } };
+}
+
+// Push by tapping W, the way most players do: W down for `down` s, up for `up` s, repeated.
+// Each press is also a W key event, which in the air is the kickflip key. Rides lap 1 from its
+// start for `seconds`, never pressing Space, and counts falls and flips that start in the air.
+export function tapPush(o, opts = {}) {
+  const g = o.game;
+  const dt = 1 / 120;
+  const down = opts.down ?? 0.25, up = opts.up ?? 0.15, seconds = opts.seconds ?? 16;
+  o.gotoS(opts.from ?? o.track.laps[0].start + 2);
+  let t = 0, lastCycle = -1, bails = 0, wasBail = false, airs = 0, wasAir = false, flips = 0, hadTrick = false, pressesInAir = 0;
+  const where = [];
+  while (t < seconds) {
+    const cycle = Math.floor(t / (down + up) + 1e-9);
+    const phase = t - cycle * (down + up);
+    const pressed = cycle !== lastCycle; // a new tap: W goes down
+    lastCycle = cycle;
+    const evs = pressed ? ['kick'] : [];
+    if (pressed && !g.grounded) pressesInAir++;
+    o.sim(dt, phase < down ? { up: true } : {}, evs);
+    t += dt;
+    const fell = g.bailT > 0;
+    if (fell && !wasBail) { bails++; where.push(+g.s.toFixed(1)); }
+    wasBail = fell;
+    if (!g.grounded && !wasAir) airs++;
+    wasAir = !g.grounded;
+    const trick = !!g.trick;
+    if (trick && !hadTrick) flips++;
+    hadTrick = trick;
+  }
+  return { seconds, airs, pressesInAir, flipsStarted: flips, bails, bailedAt: where, endS: g.s };
 }

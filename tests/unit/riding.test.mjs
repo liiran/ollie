@@ -134,18 +134,34 @@ test('[F2b] the first trick of a jump lands whenever you press it', (t) => {
   assert.deepEqual(falls, [], 'a first trick made you fall');
 });
 
-test('[F2b] a second flip on a tap ollie makes you fall', (t) => {
-  // A tap ollie has room for one flip. A kickflip straight away, then a heelflip: the extra
-  // trick cannot finish, so you bail, at whatever moment it is pressed.
+test('[F2b] a second trick that cannot finish on a tap ollie makes you fall', (t) => {
+  // A tap ollie has room for one flip. A kickflip straight away, then another trick that has
+  // no room to finish: a backflip at any moment, or a heelflip or tre pressed once the
+  // kickflip is done, just before touchdown. Extra tricks must really finish, so you bail.
+  const air = ollieOnFlat(newRide(), flat(), { charge: 0.05 }).airSeconds;
   const landed = [];
-  for (const second of ['heel', 'tre']) {
-    for (const at of [0.1, 0.2, 0.3, 0.4]) {
+  const tries = [['flip', 0.1], ['flip', 0.2], ['flip', 0.3], ['flip', 0.4], ['heel', air - 0.07], ['tre', air - 0.07], ['heel', air - 0.04]];
+  for (const [second, at] of tries) {
+    const r = ollieOnFlat(newRide(), flat(), { charge: 0.05, trick: 'kick', trickAt: 0.03, then: [[second, at]] });
+    if (!r.bailed) landed.push(`kickflip then ${second} at ${at.toFixed(2)} s of ${air.toFixed(2)}: +${r.scoreGained}`);
+  }
+  t.diagnostic(brief({ air, landed }));
+  assert.deepEqual(landed, [], 'a second trick with no room to finish should end in a fall');
+});
+
+test('[F2b] a flip key pressed while the first flip still turns never makes you fall', (t) => {
+  // It waits its turn, and if no air is left by then it is dropped (a2b3a38), so a
+  // double press on a tap ollie lands the first flip and pays just that.
+  const one = ollieOnFlat(newRide(), flat(), { charge: 0.05, trick: 'kick', trickAt: 0.03 });
+  const fell = [];
+  for (const second of ['heel', 'tre', 'shove']) {
+    for (const at of [0.1, 0.2, 0.3]) {
       const r = ollieOnFlat(newRide(), flat(), { charge: 0.05, trick: 'kick', trickAt: 0.03, then: [[second, at]] });
-      if (!r.bailed) landed.push(`kickflip then ${second} at ${at} s: +${r.scoreGained}`);
+      if (r.bailed || r.scoreGained < one.scoreGained) fell.push(`${second} at ${at} s: ${r.bailed ? 'fell' : `+${r.scoreGained}`}`);
     }
   }
-  t.diagnostic(brief(landed));
-  assert.deepEqual(landed, [], 'two flips on a tap ollie should end in a fall');
+  t.diagnostic(brief({ kickflipAlone: one.scoreGained, fell }));
+  assert.deepEqual(fell, [], 'a waiting flip key on a tap ollie made you fall or cost the first flip');
 });
 
 test('[F2b] two flips on a full ollie land if the second one fits', (t) => {

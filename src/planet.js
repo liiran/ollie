@@ -61,6 +61,7 @@ const SNOW = C('#f3f6f8');
 const WET = C('#c9b88a');
 // The shared ground at the lap borders: hill sizes between the laps', and a band (radians of phi)
 // from w0 (all shared) to w1 (all the lap's own).
+const POND_RIM = 1.6; // the sand round a pond, past the water's edge (m)
 const SEAM = { hill: 2.6, bump: 0.42, o: 51.7, w0: 0.2, w1: 0.5 };
 const GROUT = C('#a39a8a');
 
@@ -109,6 +110,14 @@ function placeMatrix(dir, h, yaw, scale, out, up = dir) {
 
 // How far the base of a prop reaches out from its centre (m, before scaling): the widest
 // vertex in the lowest 30% of its height, which is where it meets the ground.
+// How far a prop reaches out from its centre at any height (m, before scaling): its crown.
+function spreadOf(geo) {
+  const p = geo.attributes.position;
+  let r = 0;
+  for (let i = 0; i < p.count; i++) r = Math.max(r, Math.hypot(p.getX(i), p.getZ(i)));
+  return r;
+}
+
 function footOf(geo) {
   const p = geo.attributes.position;
   let y0 = Infinity, y1 = -Infinity;
@@ -204,7 +213,7 @@ export class Planet {
 
     // probe grid per wedge (patches ni x nj, bare-ground points gi x gj), the occluding sphere's depth
     // below R and the screen margin; a check script can set globalThis.__ollieProbeCfg to try others
-    this.probeCfg = { ni: 4, nj: 8, gi: 2, gj: 4, occ: 0.6, margin: 1.1, ...globalThis.__ollieProbeCfg };
+    this.probeCfg = { ni: 4, nj: 8, gi: 2, gj: 4, occ: 1.05, margin: 1.1, ...globalThis.__ollieProbeCfg };
     this.chunks = [];
     for (let n = 0; n < N_LAPS; n++) {
       this.chunks[n] = [];
@@ -358,7 +367,8 @@ export class Planet {
         _wd.divideScalar(dist);
         const bq = cp.dot(_wd);
         const disc = bq * bq - b;
-        if (disc > 0) {
+        // a point inside the occluding ball (down in the pipe's trench) is only judged by the screen
+        if (disc > 0 && p.lengthSq() > occ * occ) {
           const t = -bq - Math.sqrt(disc);
           if (t > 0 && t < dist) continue;
         }
@@ -533,9 +543,9 @@ export class Planet {
 
   // 1 within about 3.5 m of the border between two laps' wedges (phi a whole number of turns), so a
   // prop reaching over the border stands on the same ground either side; 0 from about 9 m away.
-  seamWeight(phi) {
+  seamWeight(phi, w0 = SEAM.w0, w1 = SEAM.w1) {
     const pl = ((phi % TAU) + TAU) % TAU;
-    return 1 - smoothstep(SEAM.w0, SEAM.w1, Math.min(pl, TAU - pl));
+    return 1 - smoothstep(w0, w1, Math.min(pl, TAU - pl));
   }
 
   // Terrain height (above the base radius) in the scenery band, for lap n.
@@ -584,8 +594,8 @@ export class Planet {
     }
     for (const pd of this.ponds[n]) {
       const d = _p.angleTo(pd.dir) * R;
-      if (d < pd.r + 1.6) {
-        const k = 1 - smoothstep(pd.r - 0.8, pd.r + 1.6, d);
+      if (d < pd.r + POND_RIM) {
+        const k = 1 - smoothstep(pd.r - 0.8, pd.r + POND_RIM, d);
         h = lerp(h, -0.85, k);
         info.pond = Math.max(info.pond, k);
       }
@@ -613,10 +623,10 @@ export class Planet {
   terrainColor(n, phi, psi, h, info, out) {
     this.ownColor(n, phi, psi, h, info, out);
     // near a lap border, blend half way towards the next (or last) lap's colours, so both sides meet
-    const pl = ((phi % TAU) + TAU) % TAU;
-    const ws = 1 - smoothstep(0, SEAM.w1, Math.min(pl, TAU - pl));
+    const ws = this.seamWeight(phi, 0, SEAM.w1);
     if (ws > 0) {
-      const other = (n + (pl > Math.PI ? 1 : N_LAPS - 1)) % N_LAPS;
+      // the lap on the far side of the nearest border: the next lap near this lap's end
+      const other = (n + (phi - TAU * n > Math.PI ? 1 : N_LAPS - 1)) % N_LAPS;
       const inf2 = this._ci || (this._ci = {});
       const h2 = this.height(other, phi, psi, inf2);
       this.ownColor(other, phi, psi, h2, inf2, _c2);
@@ -680,9 +690,11 @@ export class Planet {
       const slope = 1 - (nrm.getX(i) * _q.x + nrm.getY(i) * _q.y + nrm.getZ(i) * _q.z) / r;
       let k = 1 - 0.14 * smoothstep(0.06, 0.3, slope);
       _q.divideScalar(r);
+      // tree shade fades out towards a lap border, where the other lap's trees stand instead
+      const shade = 0.13 * (1 - this.seamWeight(phiA + ((phiB - phiA) * Math.floor(i / (nJ + 1))) / nI, 0, SEAM.w1));
       for (const t of trees) {
         const d = t.angleTo(_q) * R;
-        if (d < 2) k *= 1 - 0.13 * (1 - smoothstep(0.6, 2, d));
+        if (d < 2) k *= 1 - shade * (1 - smoothstep(0.6, 2, d));
       }
       col[w2] *= k; col[w2 + 1] *= k; col[w2 + 2] *= k;
     }
@@ -1190,7 +1202,9 @@ export class Planet {
     const maxPsi = PSI_BAND - 0.06;
     const area = R * R * (phiB - phiA) * 2 * Math.sin(maxPsi);
     const info = {};
-    const okAt = (dir, clear) => !this.ponds[n].some((pd) => dir.angleTo(pd.dir) * R < pd.r + 0.8) && !this.nearSpot(n, dir, clear);
+    // nothing on the water or its sandy rim (the sand reaches 1.6 m past the water's edge);
+    // `spread` is how far the prop reaches out, crown and all
+    const okAt = (dir, clear, spread = 0) => !this.ponds[n].some((pd) => dir.angleTo(pd.dir) * R < pd.r + POND_RIM + spread) && !this.nearSpot(n, dir, clear);
     for (const [type, density] of th.props) {
       // flowers grow in beds of 5 to 9 of one colour (same number of flowers in all)
       const per = type === 'flower' ? 7 : 1;
@@ -1216,7 +1230,7 @@ export class Planet {
             for (let j = 0; j < nf; j++) {
               const fd = this.nearDir(dir, Math.sqrt(rnd()) * 0.75, rnd() * TAU);
               const fpsi = Math.asin(clamp(fd.x, -1, 1));
-              if (Math.abs(fpsi - psiOf(phi)) * R < HALF_W + clear || !okAt(fd, clear)) continue;
+              if (Math.abs(fpsi - psiOf(phi)) * R < HALF_W + clear || !okAt(fd, clear, 0.1)) continue;
               const fh = this.stand(n, fd, phi, 0.06).h;
               out.push(Props.flower(rnd, petal).applyMatrix4(placeMatrix(fd, fh - 0.03, rnd() * TAU, 0.85 + rnd() * 0.35, _m)));
             }
@@ -1224,8 +1238,11 @@ export class Planet {
           }
           const geo = this.prop(type, rnd, th);
           const yaw = rnd() * TAU, sc = 0.8 + rnd() * 0.45;
+          const spread = spreadOf(geo) * sc;
+          if (!okAt(dir, clear, spread)) { geo.dispose(); continue; }
           const st = this.stand(n, dir, phi, footOf(geo) * sc, TILT[type] ?? 0);
           st.rec.type = type;
+          st.rec.spread = spread;
           geo.applyMatrix4(placeMatrix(dir, st.h - 0.03, yaw, sc, _m, st.up));
           out.push(geo);
           if (type === 'roundTree' || type === 'birch' || type === 'pine') extra.trees.push(dir);
@@ -1263,7 +1280,7 @@ export class Planet {
       const psi = Math.asin(clamp(dir.x, -1, 1));
       if (Math.abs(psi) > PSI_BAND - 0.08 || !okAt(dir, 0.3)) continue;
       const h = this.height(n, f.phi, psi, info);
-      if (info.pond > 0.3 || info.paved > 0 || info.rocky > 0.4) continue;
+      if (info.pond > 0 || info.paved > 0 || info.rocky > 0.4 || !okAt(dir, 0, 0.12)) continue;
       this.terrainColor(n, f.phi, psi, h, info, tc);
       const base = tc.clone().multiplyScalar(0.85);
       const gh = this.stand(n, dir, f.phi, 0.12).h;

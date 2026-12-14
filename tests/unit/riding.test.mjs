@@ -105,14 +105,55 @@ test('[T1] if you roll to a stop on a ramp, pushing gets you going again', (t) =
   assert.equal(trapped.length, 0, `stuck for good after holding W 5 s at s = ${[...new Set(trapped.map((x) => x.stoppedAt))].join(', ')}`);
 });
 
-test('[A3] tapping W to push through lap 1 never makes you fall', (t) => {
+test('[A3] tapping W to push through lap 1 never starts a flip or makes you fall', (t) => {
   // W is push on the ground and kickflip in the air. Rolling off ramps while tap-pushing
-  // (no Space) may start a kickflip now that flips work in any air (F2), but it must never
-  // end in a fall.
+  // (no Space, so no ollie) must not turn a push into a kickflip (P25, fixed again in F2b).
   const r = tapPush(newRide(), { down: 0.25, up: 0.15, seconds: 16 });
   t.diagnostic(brief(r));
   assert.ok(r.airs > 0 && r.pressesInAir > 0, 'the ride should leave the ground off a ramp with W pressed in the air');
+  assert.equal(r.flipsStarted, 0, 'a W tap to push started a kickflip in an air you did not ollie into');
   assert.equal(r.bails, 0, `fell at s = ${r.bailedAt.join(', ')}`);
+});
+
+test('[F2b] the first trick of a jump lands whenever you press it', (t) => {
+  // One key per jump is the safe one: pressed any time in the air it either lands or is
+  // ignored, never a fall. Every 0.03 s from take-off to touchdown, tap and full ollies.
+  const falls = [];
+  let tries = 0;
+  for (const charge of [0.05, 0.45]) {
+    const air = ollieOnFlat(newRide(), flat(), { charge }).airSeconds;
+    for (const trick of ['kick', 'heel', 'shove', 'tre', 'flip']) {
+      for (let at = 0.02; at < air; at += 0.03) {
+        tries++;
+        const r = ollieOnFlat(newRide(), flat(), { charge, trick, trickAt: at });
+        if (r.bailed) falls.push(`${trick} at ${at.toFixed(2)} s of ${air.toFixed(2)} (crouch ${charge})`);
+      }
+    }
+  }
+  t.diagnostic(`${tries} single-trick jumps, ${falls.length} falls`);
+  assert.deepEqual(falls, [], 'a first trick made you fall');
+});
+
+test('[F2b] a second flip on a tap ollie makes you fall', (t) => {
+  // A tap ollie has room for one flip. A kickflip straight away, then a heelflip: the extra
+  // trick cannot finish, so you bail, at whatever moment it is pressed.
+  const landed = [];
+  for (const second of ['heel', 'tre']) {
+    for (const at of [0.1, 0.2, 0.3, 0.4]) {
+      const r = ollieOnFlat(newRide(), flat(), { charge: 0.05, trick: 'kick', trickAt: 0.03, then: [[second, at]] });
+      if (!r.bailed) landed.push(`kickflip then ${second} at ${at} s: +${r.scoreGained}`);
+    }
+  }
+  t.diagnostic(brief(landed));
+  assert.deepEqual(landed, [], 'two flips on a tap ollie should end in a fall');
+});
+
+test('[F2b] two flips on a full ollie land if the second one fits', (t) => {
+  const one = ollieOnFlat(newRide(), flat(), { charge: 0.45, trick: 'kick', trickAt: 0.05 });
+  const two = ollieOnFlat(newRide(), flat(), { charge: 0.45, trick: 'kick', trickAt: 0.05, then: [['heel', 0.1]] });
+  t.diagnostic(brief({ one: one.scoreGained, two: two.scoreGained, bailed: two.bailed }));
+  assert.equal(two.bailed, false, 'a kickflip then a heelflip on a full ollie fell');
+  assert.ok(two.scoreGained > one.scoreGained, 'the second flip paid nothing');
 });
 
 test('[F1] idle play keeps going round for 3 loops, wherever you let go', (t) => {

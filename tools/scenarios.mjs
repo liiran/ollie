@@ -80,12 +80,15 @@ export function ollieOnFlat(o, s, opts = {}) {
   o.sim(dt, {}, ['spaceUp']);
   const leftGround = !g.grounded;
   let air = dt, peak = g.h - groundH, firedAt = null;
+  // more keys in the same air: opts.then = [[trick, secondsAfterTakeOff], ...]
+  const then = (opts.then ?? []).map(([trick, at]) => ({ trick, at, done: false }));
   while (!g.grounded && air < 4) {
     let evs = [];
     if (opts.trick && firedAt === null && air >= (opts.trickAt ?? 0)) {
       evs = [opts.trick];
       firedAt = air;
     }
+    for (const k of then) if (!k.done && air >= k.at) { evs.push(k.trick); k.done = true; }
     o.sim(dt, {}, evs);
     air += dt;
     peak = Math.max(peak, g.h - groundH);

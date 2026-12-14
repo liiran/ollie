@@ -56,7 +56,10 @@ another path.
 | a trick with 0.3 s of air left | a kickflip or tre pressed 0.3 s before touchdown still lands and scores |
 | a trick pressed just before landing | 0.12 s before touchdown the key is ignored: no fall, nothing extra paid |
 | [T1] stuck on a ramp | if you coast to a stop on a ramp, holding W gets you moving again |
-| [A3] tap-to-push | tapping W to push through lap 1 (no Space) never makes you fall (since F2 it may start a kickflip off a ramp) |
+| [A3] tap-to-push | tapping W to push through lap 1 (no Space) never starts a kickflip off a ramp and never makes you fall |
+| [F2b] first trick | one trick key per jump, pressed at any moment (every 0.03 s, tap and full ollie, W S A D F), never makes you fall |
+| [F2b] second flip on a tap ollie | a kickflip then a heelflip or tre on a tap ollie ends in a fall: an extra trick must really finish |
+| [F2b] two flips on a full ollie | a kickflip then a heelflip on a full crouch lands and pays more than the kickflip alone |
 | [F1] idle play | let go anywhere (every metre, after braking to a stop, rolling back, a lost Space key-up, on a rail at a crawl) and the game rides itself 3 loops, never under 2 m in 10 s, with no help from its idle guard (`game.rescues` stays 0) |
 
 `npm run check` (tests/browser):

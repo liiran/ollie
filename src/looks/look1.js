@@ -28,7 +28,7 @@ export default {
       ...P.shoulders({ d, r: 0.066, color: C.top }),
       P.neck({ d, color: C.skin }),
       // pocket, hood lying on the back, collar and strings
-      P.ball(0.1, [0.32, 0.58, 1.12], [0.128, 0.16, 0], C.topDark),
+      P.ball(0.1, [0.18, 0.55, 1.1], [0.136, 0.16, 0], C.topDark),
       P.ball(0.1, [0.75, 0.62, 1.35], [-0.105, L + 0.02, 0], C.topDark),
       P.at(P.torus(0.075, 0.034, C.topDark), [0, L + 0.04, 0], [Math.PI / 2, 0, 0]),
       P.at(P.cyl(0.008, 0.008, 0.11, '#f6f1e9', 6), [0.135, L - 0.045, 0.035]),
@@ -36,7 +36,7 @@ export default {
     ];
     const head = [];
     P.face(head, d.headR, { skin: C.skin, eyes: 'dots', brows: C.hair });
-    P.beanie(head, d.headR, { color: C.hat, cuff: C.hatDark, hair: C.hair });
+    P.beanie(head, d.headR, { color: C.hat, cuff: C.hatDark, hair: C.hair, lift: 0.16 });
     return {
       torso,
       head,

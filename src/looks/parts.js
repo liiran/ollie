@@ -221,12 +221,12 @@ export function neck({ d, r = 0.055, color }) {
 
 // sleeve: 'long' (top colour to the wrist), 'short' (a sleeve over a bare arm), 'none' (bare)
 export function arms({ d, sleeve = 'long', top, skin, cuff, upper = [0.062, 0.056], fore = [0.056, 0.05],
-  handR = 0.052, glove, wrist, sleeveLen = 0.55, sleeveR = [0.074, 0.07], sleeveBands = [], elbowPad }) {
+  handR = 0.052, glove, wrist, sleeveLen = 0.55, sleeveR = [0.074, 0.07], sleeveBands = [], foreBands = [], elbowPad }) {
   const A1 = d.A1, A2 = d.A2;
   const upperArm = [], foreArm = [];
   if (sleeve === 'long') {
     upperArm.push(limb({ len: A1, r0: upper[0], r1: upper[1], color: top, bands: sleeveBands }));
-    const fb = cuff ? [{ t0: 0.8, t1: 2, color: cuff }] : [];
+    const fb = cuff ? [{ t0: 0.8, t1: 2, color: cuff }, ...foreBands] : foreBands;
     foreArm.push(limb({ len: A2, r0: fore[0], r1: fore[1], color: top, bands: fb }));
   } else {
     upperArm.push(limb({ len: A1, r0: upper[0] * 0.84, r1: upper[1] * 0.84, color: skin }));
@@ -241,7 +241,7 @@ export function arms({ d, sleeve = 'long', top, skin, cuff, upper = [0.062, 0.05
 
 // pants: 'long' (to the ankle, cut flat over the shoe), 'shorts' (above the knee), 'capri'
 export function legs({ d, pants = 'long', cloth, skin, thigh = [0.088, 0.076], shin = [0.074, 0.068], cuff,
-  sock, sockBands = [], shortsLen = 0.72, shortsR = [0.1, 0.098], kneePad, bands = [] }) {
+  sock, sockBands = [], shortsLen = 0.72, shortsR = [0.1, 0.098], kneePad, kneePadR = 1.06, sockFrom = 0.5, bands = [] }) {
   const L1 = d.L1, L2 = d.L2;
   const thighG = [], shinG = [];
   if (pants === 'long') {
@@ -252,10 +252,10 @@ export function legs({ d, pants = 'long', cloth, skin, thigh = [0.088, 0.076], s
     const sk = 0.8;
     thighG.push(limb({ len: L1, r0: thigh[0] * sk, r1: thigh[1] * sk, color: skin }));
     thighG.push(shell({ len: L1, t0: -0.05, t1: shortsLen, r0: shortsR[0], r1: shortsR[1], color: cloth, bands }));
-    const sb = sock ? [{ t0: 0.5, t1: 2, color: sock }, ...sockBands] : [];
+    const sb = sock ? [{ t0: sockFrom, t1: 2, color: sock }, ...sockBands] : [];
     shinG.push(limb({ len: L2, r0: shin[0] * 0.82, r1: shin[1] * 0.66, color: skin, bands: sb, mid: shin[0] * 0.8 }));
   }
-  if (kneePad) shinG.push(shell({ len: L2, t0: -0.12, t1: 0.17, r0: thigh[1] * 1.06, r1: shin[0] * 1.06, color: kneePad, flatStart: true }));
+  if (kneePad) shinG.push(shell({ len: L2, t0: -0.12, t1: 0.17, r0: thigh[1] * kneePadR, r1: shin[0] * kneePadR, color: kneePad, flatStart: true }));
   return { thigh: thighG, shin: shinG };
 }
 
@@ -300,18 +300,19 @@ export function face(out, R, { skin, eyes = 'dots', eye = '#1d1f24', brows, brow
   if (blush) for (const s of [1, -1]) out.push(ball(R * 0.12, [1, 0.6, 0.3], [s * R * 0.56, -R * 0.3, -R * 0.78], blush, [0, -s * 0.62, 0]));
 }
 
-export function beanie(out, R, { color, cuff, pom = '#f6f1e9', tilt = -0.12, hair }) {
+export function beanie(out, R, { color, cuff, pom = '#f6f1e9', tilt = -0.12, hair, lift = 0 }) {
+  const ly = R * (0.14 + lift);
   if (hair) out.push(ball(R * 1.0, [1.02, 0.7, 1.02], [0, R * 0.0, R * 0.12], hair));
-  out.push(at(paint(new THREE.SphereGeometry(R * 1.06, 18, 10, 0, TAU, 0, Math.PI * 0.5), color), [0, R * 0.14, 0], [tilt, 0, 0]));
-  out.push(at(cyl(R * 1.09, R * 1.09, R * 0.36, cuff || color, 18), [0, R * 0.14, 0], [tilt, 0, 0]));
-  if (pom) out.push(ball(R * 0.3, [1, 0.92, 1], [0, R * 1.24, R * 0.13], pom));
+  out.push(at(paint(new THREE.SphereGeometry(R * 1.06, 18, 10, 0, TAU, 0, Math.PI * 0.5), color), [0, ly, 0], [tilt, 0, 0]));
+  out.push(at(cyl(R * 1.09, R * 1.09, R * 0.36, cuff || color, 18), [0, ly, 0], [tilt, 0, 0]));
+  if (pom) out.push(ball(R * 0.3, [1, 0.92, 1], [0, ly + R * 1.1, R * 0.13], pom));
 }
 
 export function capBack(out, R, { color, brim, button, hair }) {
   if (hair) out.push(ball(R * 1.0, [1.03, 0.72, 1.03], [0, R * 0.02, R * 0.12], hair));
   out.push(at(paint(new THREE.SphereGeometry(R * 1.05, 18, 10, 0, TAU, 0, Math.PI * 0.52), color), [0, R * 0.1, 0], [0.12, 0, 0]));
   const b = paint(new THREE.CylinderGeometry(R * 0.74, R * 0.74, R * 0.06, 16, 1, false, -Math.PI / 2, Math.PI), brim || color);
-  out.push(at(b.scale(1.05, 1, 1), [0, R * 0.2, R * 0.86], [0.18, 0, 0]));
+  out.push(at(b.scale(0.8, 1, 1), [0, R * 0.2, R * 0.84], [0.18, 0, 0]));
   out.push(ball(R * 0.09, [1, 0.7, 1], [0, R * 1.13, R * 0.12], button || color));
 }
 
@@ -371,8 +372,7 @@ export function spikes(out, R, { color, n = 7, len = 0.5 }) {
   }
 }
 
-export function bucketHat(out, R, { color, band, inner = '#2a2c31' }) {
-  const tilt = -0.08;
+export function bucketHat(out, R, { color, band, inner = '#2a2c31', tilt = -0.08 }) {
   out.push(at(cyl(R * 0.9, R * 1.08, R * 0.82, color, 18), [0, R * 0.62, 0], [tilt, 0, 0]));
   out.push(at(ball(R * 0.9, [1, 0.22, 1], [0, R * 1.02, 0], color), [0, 0, 0], [tilt, 0, 0]));
   const brim = new THREE.CylinderGeometry(R * 1.07, R * 1.6, R * 0.2, 22, 1, true);

@@ -19,8 +19,6 @@ export default {
         bands: [{ y0: -1, y1: 0.06, color: C.trim }] }),
       // bare shoulders, a tank-top strap over each
       ...P.shoulders({ d, r: 0.066, color: C.skin }),
-      P.ball(0.05, [1.3, 0.5, 0.75], [0, L - 0.005, 0.15], C.top),
-      P.ball(0.05, [1.3, 0.5, 0.75], [0, L - 0.005, -0.15], C.top),
       P.neck({ d, r: 0.058, color: C.skin }),
       P.at(P.torus(0.07, 0.014, C.trim), [0.0, L + 0.02, 0], [Math.PI / 2, 0, 0]),
       // number on the back and chest
@@ -35,8 +33,8 @@ export default {
       torso, head, lamp,
       ...P.arms({ d, sleeve: 'none', top: C.top, skin: C.skin, upper: [0.072, 0.06], fore: [0.062, 0.054], handR: 0.05, wrist: C.trim }),
       ...P.legs({ d, pants: 'shorts', cloth: C.shorts, skin: C.skin, thigh: [0.098, 0.082], shin: [0.084, 0.07],
-        shortsLen: 0.7, shortsR: [0.112, 0.112], bands: [{ t0: 0.62, t1: 0.7, color: C.shortsTrim }], sock: C.sock,
-        sockBands: [{ t0: 0.54, t1: 0.58, color: C.trim }, { t0: 0.62, t1: 0.66, color: C.shorts }] }),
+        shortsLen: 0.7, shortsR: [0.112, 0.112], bands: [{ t0: 0.62, t1: 0.7, color: C.shortsTrim }], sock: C.sock, sockFrom: 0.64,
+        sockBands: [{ t0: 0.68, t1: 0.72, color: C.trim }, { t0: 0.76, t1: 0.8, color: C.shorts }] }),
       shoe: P.shoe({ upper: C.shoe, sole: C.sole, toe: '#ffffff', lace: '#ffffff', stripe: C.sole, collar: C.shoe, high: true }),
     };
   },

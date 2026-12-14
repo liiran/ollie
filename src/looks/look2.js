@@ -11,7 +11,7 @@ export default {
   build({ d, P }) {
     const C = {
       top: '#e8453c', topDark: '#c3342d', shorts: '#d8c39a', skin: '#c98e62', sock: '#f6f3ec',
-      helmet: '#2f7de1', pad: '#2a2c31', shoe: '#f6f3ec', sole: '#2a2c31', accent: '#ffd23f',
+      helmet: '#2f7de1', pad: '#4a4e57', shoe: '#f6f3ec', sole: '#2a2c31', accent: '#ffd23f',
     };
     const L = d.chest;
     const torso = [
@@ -35,7 +35,7 @@ export default {
         sleeveLen: 0.5, sleeveR: [0.088, 0.084], sleeveBands: [{ t0: 0.42, t1: 0.5, color: C.topDark }], elbowPad: C.pad }),
       ...P.legs({ d, pants: 'shorts', cloth: C.shorts, skin: C.skin, thigh: [0.104, 0.094], shin: [0.094, 0.088],
         shortsLen: 0.62, shortsR: [0.118, 0.115], sock: C.sock,
-        sockBands: [{ t0: 0.56, t1: 0.6, color: C.top }, { t0: 0.64, t1: 0.68, color: C.top }], kneePad: C.pad }),
+        sockBands: [{ t0: 0.56, t1: 0.6, color: C.top }, { t0: 0.64, t1: 0.68, color: C.top }], kneePad: C.pad, kneePadR: 0.92 }),
       shoe: P.shoe({ upper: C.shoe, sole: C.sole, toe: '#ffffff', lace: C.top, stripe: C.helmet, collar: C.shoe, high: true, s: 1.14 }),
     };
   },

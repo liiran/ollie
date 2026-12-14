@@ -135,8 +135,11 @@ export class LookSkater {
     this.body.add(this.head);
     const R = d.headR;
     const [ly, lz] = parts.lamp || [R * 0.53, -R * 0.99];
-    const headGeos = [...parts.head, P.at(P.box(0.058, 0.036, 0.034, '#33363d'), [0, ly, lz])];
-    this.head.add(mesh(headGeos));
+    this.head.add(mesh(parts.head));
+    // the headlamp only shows when it is on (near and in the pipe); it grows in with the light
+    this.lampBox = mesh(P.box(0.058, 0.036, 0.034, '#33363d'));
+    this.lampBox.position.set(0, ly, lz);
+    this.head.add(this.lampBox);
     if (parts.headGloss && parts.headGloss.length) this.head.add(mesh(parts.headGloss, gloss));
     this.lens = new THREE.Mesh(new THREE.CircleGeometry(0.014, 12), new THREE.MeshStandardMaterial({ color: '#fff6d8', emissive: '#fff1c0', emissiveIntensity: 0, roughness: 0.7 }));
     this.lens.position.set(0, ly, lz - 0.018);
@@ -240,5 +243,9 @@ export class LookSkater {
 
     this.lamp.intensity = p.lamp;
     this.lens.material.emissiveIntensity = p.lamp > 0.1 ? 3 : 0;
+    const show = Math.min(1, p.lamp / 6);
+    this.lampBox.visible = this.lens.visible = show > 0.01;
+    this.lampBox.scale.setScalar(Math.max(0.01, show));
+    this.lens.scale.setScalar(Math.max(0.01, show));
   }
 }

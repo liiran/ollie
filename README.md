@@ -106,7 +106,10 @@ files.
 - `src/track.js`: the road's shape, the ramps and rails, and where the pipe is
 - `src/planet.js`: the ground, trees and props, and the wedge swapping
 - `src/game.js`: the skating physics, tricks, grinds and falls
-- `src/skater.js`: picks which character model rides in the game (now "Chunky")
+- `src/skater.js`: picks which character model rides in the game (now "Chunky" in a knit
+  earflap hat with braided cords that swing, a baggy navy crewneck, wide raw-denim jeans and
+  black trainers with gum soles, built in `src/looks/models/yours.js`). See it up close, and
+  try the other hats, at http://localhost:5180/chunky.html
 - `src/looks/`: the skater rig and the character models (`models/model1.js` to `model8.js`)
 - `src/ambient.js`: the clock for moving scenery: swaying plants, water, birds, pigeons, leaves
 - `skaters.html`: a page that shows all eight character models riding side by side, at

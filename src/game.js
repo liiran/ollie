@@ -897,7 +897,8 @@ export class Game {
     _qx.setFromAxisAngle(AX, this.flip + this.flipOff);
     _qz.setFromAxisAngle(AZ, -this.lean - bailRoll);
     sk.spinner.quaternion.copy(_qy).multiply(_qx).multiply(_qz);
-    sk.spinner.position.set(0, -0.25 * smoothstep(0.1, 0.4, bailT) * (1 - smoothstep(1.0, 1.4, bailT)), 0);
+    // lying down after a bail: drop a little so the body rests on the road, not into it
+    sk.spinner.position.set(0, -0.1 * smoothstep(0.1, 0.4, bailT) * (1 - smoothstep(1.0, 1.4, bailT)), 0);
 
     const b = this.boardPose();
     const airAmt = this.onGround ? 0 : 1;

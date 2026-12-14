@@ -10,6 +10,32 @@ const FLEECE = 3, CANVAS = 5, RIB = 2;
 const blob = (r, s, pos, color, rot, w = 16) => P.at(P.paint(new THREE.SphereGeometry(r, w, Math.round(w * 0.75)).scale(...s), color), pos, rot);
 const cap = (r, len, pos, rot, color) => P.at(P.paint(new THREE.CapsuleGeometry(r, len, 3, 10), color), pos, rot);
 
+// Chunky's own head (a soft squared head, small far-set eyes, a strong nose), without a hat, in the
+// head frame. Shared with the outfit model, which wears different clothes on the same body.
+export function chunkyFace(R) {
+  const head = [P.paint(P.loft([
+    { y: -R * 0.95, rx: 0, rz: 0, c: C.skin }, { y: -R * 0.9, rx: R * 0.55, rz: R * 0.62, c: C.skin }, { y: -R * 0.6, rx: R * 0.95, rz: R * 0.98, c: C.skin },
+    { y: R * 0.2, rx: R * 1.0, rz: R * 1.0, c: C.skin }, { y: R * 0.75, rx: R * 0.85, rz: R * 0.85, c: C.skin }, { y: R * 0.98, rx: 0, rz: 0, c: C.skin },
+  ], { segs: 26, sq: 2.6 }).rotateY(Math.PI / 2), C.skin)];
+  for (const x of [1, -1]) {
+    head.push(cap(R * 0.07, R * 0.08, [x * R * 0.4, -R * 0.02, -R * 0.96], undefined, C.dark));
+    head.push(cap(R * 0.045, R * 0.26, [x * R * 0.4, R * 0.24, -R * 0.95], [0, -x * 0.25, Math.PI / 2 + x * 0.18], C.hair));
+    head.push(blob(R * 0.22, [0.42, 0.95, 0.75], [x * R * 1.0, -R * 0.12, R * 0.05], C.skinD));
+  }
+  head.push(blob(R * 0.17, [0.95, 0.85, 1.2], [0, -R * 0.26, -R * 1.0], C.skinD));
+  head.push(cap(R * 0.04, R * 0.22, [0, -R * 0.56, -R * 0.93], [0, 0, Math.PI / 2], C.mouth));
+  return head;
+}
+
+// Chunky's hand at the end of the forearm (forearm bone frame): a palm, four short fingers, a thumb.
+export function chunkyHand(A2) {
+  return [
+    blob(0.044, [0.7, 0.95, 1.0], [0, -A2 / 2 - 0.035, 0], C.skin),
+    ...[-0.028, -0.009, 0.01, 0.029].map((z) => cap(0.014, 0.024, [0.018, -A2 / 2 - 0.08, z], [0, 0, 0.5], C.skin)),
+    cap(0.016, 0.026, [0.04, -A2 / 2 - 0.025, 0.03], [0.4, 0, 0.8], C.skin),
+  ];
+}
+
 export default {
   id: 7,
   name: 'Chunky',
@@ -42,18 +68,8 @@ export default {
       ...[1, -1].map((z) => cap(0.011, 0.08, [0.19, L - 0.075, z * 0.045], [0, 0, 0.08], C.white)),
     ];
 
-    // head: a soft squared head, small far-set eyes, a strong nose, a chunky slouch beanie
-    const head = [P.paint(P.loft([
-      { y: -R * 0.95, rx: 0, rz: 0, c: C.skin }, { y: -R * 0.9, rx: R * 0.55, rz: R * 0.62, c: C.skin }, { y: -R * 0.6, rx: R * 0.95, rz: R * 0.98, c: C.skin },
-      { y: R * 0.2, rx: R * 1.0, rz: R * 1.0, c: C.skin }, { y: R * 0.75, rx: R * 0.85, rz: R * 0.85, c: C.skin }, { y: R * 0.98, rx: 0, rz: 0, c: C.skin },
-    ], { segs: 26, sq: 2.6 }).rotateY(Math.PI / 2), C.skin)];
-    for (const x of [1, -1]) {
-      head.push(cap(R * 0.07, R * 0.08, [x * R * 0.4, -R * 0.02, -R * 0.96], undefined, C.dark));
-      head.push(cap(R * 0.045, R * 0.26, [x * R * 0.4, R * 0.24, -R * 0.95], [0, -x * 0.25, Math.PI / 2 + x * 0.18], C.hair));
-      head.push(blob(R * 0.22, [0.42, 0.95, 0.75], [x * R * 1.0, -R * 0.12, R * 0.05], C.skinD));
-    }
-    head.push(blob(R * 0.17, [0.95, 0.85, 1.2], [0, -R * 0.26, -R * 1.0], C.skinD));
-    head.push(cap(R * 0.04, R * 0.22, [0, -R * 0.56, -R * 0.93], [0, 0, Math.PI / 2], C.mouth));
+    // head: Chunky's face under a chunky slouch beanie
+    const head = chunkyFace(R);
     // slouch beanie: a cuff, then a tall soft crown that falls back
     const ly = R * 0.3, tilt = -0.12;
     head.push(P.at(P.paint(new THREE.CylinderGeometry(R * 1.12, R * 1.12, R * 0.42, 28), F(C.hatD, RIB)), [0, ly + R * 0.02, 0], [tilt, 0, 0]));
@@ -69,9 +85,7 @@ export default {
     const foreArm = [
       P.boneLoft(A2, [[0, 0.07, 0.07, 0, 0, fl], [0.6, 0.072, 0.072, 0, 0, fl], [0.78, 0.06, 0.06, 0, 0, fl], [0.781, 0.05, 0.05, 0, 0, rib], [0.9, 0.048, 0.048, 0, 0, rib]], { segs: 18, capBot: 1 }),
       roll(0.07, 0.016, A2 / 2 - 0.62 * A2, flD),
-      blob(0.044, [0.7, 0.95, 1.0], [0, -A2 / 2 - 0.035, 0], C.skin),
-      ...[-0.028, -0.009, 0.01, 0.029].map((z) => cap(0.014, 0.024, [0.018, -A2 / 2 - 0.08, z], [0, 0, 0.5], C.skin)),
-      cap(0.016, 0.026, [0.04, -A2 / 2 - 0.025, 0.03], [0.4, 0, 0.8], C.skin),
+      ...chunkyHand(A2),
     ];
 
     // wide pants: straight and loose to the knee, then a big pile of folds over the shoe

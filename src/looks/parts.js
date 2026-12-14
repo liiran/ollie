@@ -518,34 +518,71 @@ const DEFAULT_GRAPHIC = (ctx, w, h) => {
   ctx.fillRect(0, 0, w, h);
 };
 
+// The deck: a rounded-end slab 2w wide and 2l long, 16 mm thick with a 4 mm rounded edge, the
+// nose and tail kicked up past |z| = KICK_AT. The top and bottom are built as strips across the
+// board, one row of vertices at each step along it and one exactly where the kick starts, so the
+// middle stays truly flat at the grip height (deck top = y 0.02 in the deck's own frame) and no
+// triangle spans from the flat part to a kicked end. Groups: 0 underside (graphic), 1 top (grip),
+// 2 the wood edge. uv: u across, v from tail (0) to nose (1).
+export const KICK_AT = 0.27, KICK_SLOPE = 0.42;
+export const kickLift = (z) => Math.max(0, Math.abs(z) - KICK_AT) * KICK_SLOPE;
+function deckGeometry(w, l) {
+  const T = 0.016, B = 0.004, ARC = 12;
+  // half outline (x >= 0) from tail to nose: [x, s, nx, ns], s along the board (nose at +s)
+  const half = [];
+  for (let k = ARC; k >= 1; k--) { const a = (k / ARC) * (Math.PI / 2); half.push([w * Math.cos(a), -(l - w) - w * Math.sin(a), Math.cos(a), -Math.sin(a)]); }
+  for (const s of [-(l - w), -KICK_AT, -0.135, 0, 0.135, KICK_AT, l - w]) half.push([w, s, 1, 0]);
+  for (let k = 1; k <= ARC; k++) { const a = (k / ARC) * (Math.PI / 2); half.push([w * Math.cos(a), (l - w) + w * Math.sin(a), Math.cos(a), Math.sin(a)]); }
+  const pos = [], uv = [], idx = [[], [], []];
+  // shape coords (x, s) at thickness h -> deck frame: x, y = h, z = -s (the nose is at -z)
+  const vert = (x, s, h) => { pos.push(x, h, -s); uv.push((x + w) / (2 * w), (s + l) / (2 * l)); return pos.length / 3 - 1; };
+  const tri = (gi, a, b, c, want) => {
+    const P = (n) => [pos[n * 3], pos[n * 3 + 1], pos[n * 3 + 2]];
+    const [A, Bv, C] = [P(a), P(b), P(c)];
+    const u = [Bv[0] - A[0], Bv[1] - A[1], Bv[2] - A[2]], v = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const len = Math.hypot(...n);
+    if (len < 1e-9) return; // the strip closes to a point at each tip
+    idx[gi].push(...(n[0] * want[0] + n[1] * want[1] + n[2] * want[2] >= 0 ? [a, b, c] : [a, c, b]));
+  };
+  // lids: strips between neighbouring rows
+  for (const [gi, h, up] of [[1, T + B, 1], [0, -B, -1]]) {
+    const rows = half.map(([x, s]) => [vert(-x, s, h), vert(x, s, h)]);
+    for (let k = 0; k < rows.length - 1; k++) {
+      const [l0, r0] = rows[k], [l1, r1] = rows[k + 1];
+      tri(gi, l0, r0, r1, [0, up, 0]);
+      tri(gi, l0, r1, l1, [0, up, 0]);
+    }
+  }
+  // the edge: four rings round the outline (top lid size, bevelled out B at the top and bottom of
+  // the core, bottom lid size), joined by quads facing outward
+  const loop = [...half, ...half.slice().reverse().map(([x, s, nx, ns]) => [-x, s, -nx, ns])];
+  const rings = [[T + B, 0], [T, B], [0, B], [-B, 0]].map(([h, o]) => loop.map(([x, s, nx, ns]) => vert(x + nx * o, s + ns * o, h)));
+  for (let r = 0; r < rings.length - 1; r++) {
+    for (let k = 0; k < loop.length; k++) {
+      const k1 = (k + 1) % loop.length;
+      const out = [loop[k][2] + loop[k1][2], 0, -(loop[k][3] + loop[k1][3])];
+      const a = rings[r][k], b = rings[r][k1], c = rings[r + 1][k1], d = rings[r + 1][k];
+      tri(2, a, b, c, out);
+      tri(2, a, c, d, out);
+    }
+  }
+  // kick the nose and tail up
+  for (let i = 0; i < pos.length; i += 3) pos[i + 1] += kickLift(pos[i + 2]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const all = [];
+  for (let gi = 0; gi < 3; gi++) { g.addGroup(all.length, idx[gi].length, gi); all.push(...idx[gi]); }
+  g.setIndex(all);
+  g.deleteAttribute('normal');
+  return g;
+}
+
 export function buildBoard({ graphic = DEFAULT_GRAPHIC, grip = '#26272b', wood = '#d9b47c', truck = '#c7ccd3', wheel = '#f3e6c6', core = '#8a8f97' } = {}) {
   const g = new THREE.Group();
   const w = 0.105, l = 0.4;
-  const shape = new THREE.Shape();
-  shape.moveTo(-w, -(l - w));
-  shape.lineTo(-w, l - w);
-  shape.absarc(0, l - w, w, Math.PI, 0, true);
-  shape.lineTo(w, -(l - w));
-  shape.absarc(0, -(l - w), w, 0, -Math.PI, true);
-  const deck = new THREE.ExtrudeGeometry(shape, { depth: 0.016, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 1, curveSegments: 10 });
-  const pos = deck.attributes.position;
-  const uv = deck.attributes.uv;
-  // the graphic covers the whole underside: u across, v from tail (0) to nose (1)
-  for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + w) / (2 * w), (pos.getY(i) + l) / (2 * l));
-  // split the lids into the underside (graphic) and the top (grip); the sides are wood
-  const [lids, sides] = deck.groups;
-  const half = lids.count / 2;
-  const firstIsBottom = pos.getZ(lids.start) < 0.008;
-  deck.clearGroups();
-  deck.addGroup(lids.start, half, firstIsBottom ? 0 : 1);
-  deck.addGroup(lids.start + half, half, firstIsBottom ? 1 : 0);
-  deck.addGroup(sides.start, sides.count, 2);
-  deck.rotateX(-Math.PI / 2);
-  // kick the tails up
-  for (let i = 0; i < pos.count; i++) {
-    const az = Math.abs(pos.getZ(i));
-    if (az > 0.27) pos.setY(i, pos.getY(i) + (az - 0.27) * 0.42);
-  }
+  const deck = deckGeometry(w, l);
   deck.computeVertexNormals();
   let map = null;
   if (typeof document !== 'undefined') {
@@ -562,6 +599,7 @@ export function buildBoard({ graphic = DEFAULT_GRAPHIC, grip = '#26272b', wood =
     new THREE.MeshStandardMaterial({ color: wood, roughness: 0.75 }),
   ];
   const deckMesh = new THREE.Mesh(deck, mats);
+  deckMesh.name = 'deck';
   deckMesh.position.y = 0.1;
   deckMesh.castShadow = true;
   g.add(deckMesh);

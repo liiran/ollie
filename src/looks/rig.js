@@ -14,6 +14,33 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const TAU = Math.PI * 2;
 export const DECK_Y = 0.122;
 const PIVOT_Y = 0.09;
+// the grip's height in the board pivot's frame: the board hangs PIVOT_Y down, its deck 0.1 up, the top 0.02 above that
+const DECK_TOP = -PIVOT_Y + 0.12;
+const _m4 = new THREE.Matrix4(), _m4b = new THREE.Matrix4();
+const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3(), _v7 = new THREE.Vector3();
+// Is q (torso frame: x front, y up the spine, z the side) inside the sweater? If so move it out to
+// the surface, plus a margin, and say so. bounds: { rings: [[y, rx, rz]] bottom to top, sq, spheres: [[x, y, z, r]], margin }
+const _v8 = new THREE.Vector3();
+function cordInside(c, piv, toTorso, bounds) {
+  for (const f of [0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1]) if (pushOut(_v8.copy(c.tip).sub(piv).multiplyScalar(f).add(piv).applyMatrix4(toTorso), bounds)) return true;
+  return false;
+}
+function pushOut(q, { rings, sq = 2, spheres = [], margin = 0.012 }) {
+  let moved = false;
+  for (const [x, y, z, r] of spheres) {
+    const dx = q.x - x, dy = q.y - y, dz = q.z - z, d = Math.hypot(dx, dy, dz), rr = r + margin;
+    if (d < rr && d > 1e-6) { const k = rr / d; q.set(x + dx * k, y + dy * k, z + dz * k); moved = true; }
+  }
+  if (q.y < rings[0][0] || q.y > rings[rings.length - 1][0]) return moved;
+  let k = 0;
+  while (k < rings.length - 2 && q.y > rings[k + 1][0]) k++;
+  const [y0, a0, b0] = rings[k], [y1, a1, b1] = rings[k + 1];
+  const t = (q.y - y0) / (y1 - y0 || 1), rx = a0 + (a1 - a0) * t + margin, rz = b0 + (b1 - b0) * t + margin;
+  const v = Math.abs(q.x / rx) ** sq + Math.abs(q.z / rz) ** sq;
+  if (v < 1) { const s = Math.pow(v, -1 / sq); q.x *= s; q.z *= s; moved = true; }
+  return moved;
+}
 
 // Body sizes. The defaults are the game's current skater. Legs, arms and the head can change;
 // the stance height, crouch depth, reach and push stroke follow from them, so the feet still
@@ -142,12 +169,25 @@ export class LookSkater {
 
     for (const [k, name] of [['thigh', 'thigh'], ['shin', 'shin'], ['upperArm', 'upperArm'], ['foreArm', 'foreArm'], ['shoe', 'foot']]) {
       const s = sides(parts[k]);
-      const gl = geo(s.L), gr = s.R === s.L ? gl : geo(s.R);
+      const gl = geo(s.L);
+      // each shoe bends on its own to follow the kicked nose or tail (fitShoe), so it needs its own copy
+      const gr = s.R === s.L ? (name === 'foot' ? gl.clone() : gl) : geo(s.R);
       this[name + 'L'] = mesh(gl);
       this[name + 'R'] = mesh(gr);
     }
     this.body.add(this.thighL, this.thighR, this.shinL, this.shinR, this.upperArmL, this.upperArmR,
       this.foreArmL, this.foreArmR, this.footL, this.footR);
+    for (const m of [this.footL, this.footR]) {
+      const g = m.geometry, pa = g.attributes.position;
+      let lo = Infinity;
+      for (let i = 0; i < pa.count; i++) lo = Math.min(lo, pa.getY(i));
+      g.userData.rest = pa.array.slice();
+      g.userData.soleY = lo;
+      g.userData.bent = false;
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+      g.boundingSphere.radius += 0.06; // room for the toe bending up a kick
+    }
 
     // head, with the headlamp the pipe needs
     this.head = new THREE.Group();
@@ -155,6 +195,26 @@ export class LookSkater {
     const R = d.headR;
     const [ly, lz] = parts.lamp || [R * 0.53, -R * 0.99];
     this.head.add(mesh(parts.head));
+    // things that hang from the head and swing (a hat's cords): one mesh, moved each pose (swingHangers)
+    this.hangers = null;
+    if (parts.hangers && parts.hangers.length) {
+      const geo = P.merge(parts.hangers.map((h) => h.geo));
+      const m = mesh(geo);
+      this.head.add(m);
+      let start = 0;
+      const list = parts.hangers.map((h) => {
+        const n = h.geo.attributes.position.count, at = new THREE.Vector3(...h.at), pa = h.geo.attributes.position;
+        // the cord's real reach from its pivot (tassel included), so all of it is kept clear
+        let len = h.len || 0;
+        for (let i = 0; i < n; i++) len = Math.max(len, Math.hypot(pa.getX(i) - at.x, pa.getY(i) - at.y, pa.getZ(i) - at.z));
+        const item = { at, len, from: start, to: start + n, tip: new THREE.Vector3(), prev: new THREE.Vector3(), live: false };
+        start += n;
+        return item;
+      });
+      geo.computeBoundingSphere();
+      geo.boundingSphere.radius += Math.max(...list.map((h) => h.len));
+      this.hangers = { mesh: m, list, rest: geo.attributes.position.array.slice(), restN: geo.attributes.normal.array.slice(), bounds: parts.torsoBounds, t: null, rootPrev: null };
+    }
     // the headlamp only shows when it is on (near and in the pipe); it grows in with the light
     this.lampBox = mesh(P.box(0.058, 0.036, 0.034, '#33363d'));
     this.lampBox.position.set(0, ly, lz);
@@ -173,6 +233,106 @@ export class LookSkater {
     this.j = {};
     for (const k of ['pelvis', 'chest', 'hipL', 'hipR', 'kneeL', 'kneeR', 'ankL', 'ankR', 'footL', 'footR',
       'shL', 'shR', 'elL', 'elR', 'wrL', 'wrR', 'handTL', 'handTR', 'head', 'F', 'Lf', 'S', 'spine', 'tmp']) this.j[k] = v();
+  }
+
+  // A shoe resting on the deck where the nose or tail kicks up (the front foot turns toward the
+  // nose while pushing, so its toe reaches over the kick): every point of the shoe past the start
+  // of the kick is lifted by the kick's height there, so the sole lies along the kicked grip
+  // instead of sinking into it, like a toe bending up. Fades out as the foot lifts off the deck.
+  fitShoe(m) {
+    const g = m.geometry, ud = g.userData, pa = g.attributes.position, rest = ud.rest;
+    // shoe frame -> board frame (the body and the board both hang off the spinner)
+    this.body.updateMatrix(); m.updateMatrix(); this.boardPivot.updateMatrix();
+    const M = _m4.copy(this.boardPivot.matrix).invert().multiply(this.body.matrix).multiply(m.matrix);
+    const e = M.elements;
+    const soleUp = e[5] * ud.soleY + e[13] - DECK_TOP; // the sole's height above the flat grip
+    const on = 1 - Math.min(1, Math.max(0, (soleUp - 0.006) / 0.024));
+    // the farthest the shoe reaches along the board
+    const bb = g.boundingBox;
+    let far = 0;
+    for (const x of [bb.min.x, bb.max.x]) for (const z of [bb.min.z, bb.max.z]) far = Math.max(far, Math.abs(e[2] * x + e[6] * 0 + e[10] * z + e[14]));
+    if (on <= 0 || far <= P.KICK_AT) {
+      if (ud.bent) { pa.array.set(rest); pa.needsUpdate = true; ud.bent = false; }
+      return;
+    }
+    // the board's up in the shoe frame
+    const inv = _m4b.copy(M).invert().elements;
+    const ux = inv[4], uy = inv[5], uz = inv[6];
+    const a = pa.array;
+    for (let i = 0; i < a.length; i += 3) {
+      const x = rest[i], y = rest[i + 1], z = rest[i + 2];
+      const k = P.kickLift(e[2] * x + e[6] * y + e[10] * z + e[14]) * on;
+      a[i] = x + ux * k; a[i + 1] = y + uy * k; a[i + 2] = z + uz * k;
+    }
+    pa.needsUpdate = true;
+    ud.bent = true;
+  }
+
+  // Cords hanging from the head: each is a stiff cord on a pivot, its tip a small damped pendulum
+  // in the body's frame (gravity is the skater's down; a jump or the body moving leaves the tip
+  // behind for a moment). The cord is kept out of the sweater and shoulders (torsoBounds), so it
+  // drapes over them. When the clock jumps (a page sets a pose) it starts again, hanging still.
+  swingHangers(p) {
+    const H = this.hangers;
+    const dt = H.t === null ? -1 : p.time - H.t;
+    H.t = p.time;
+    const restart = !(dt > 0 && dt < 0.1);
+    this.spinner.updateMatrix(); this.body.updateMatrix(); this.head.updateMatrix(); this.torso.updateMatrix();
+    // the skater's down, and the root's own climb or fall (a jump), in the body's frame
+    const qb = _q1.copy(this.spinner.quaternion).multiply(this.body.quaternion).invert();
+    const down = _v1.set(0, -1, 0).applyQuaternion(qb);
+    const rootUp = _v2.set(0, 1, 0).applyQuaternion(this.root.quaternion);
+    const climb = H.rootPrev ? _v3.copy(this.root.position).sub(H.rootPrev).dot(rootUp) : 0;
+    H.rootPrev = (H.rootPrev || new THREE.Vector3()).copy(this.root.position);
+    const lift = _v4.set(0, Math.abs(climb) < 0.5 ? climb : 0, 0).applyQuaternion(qb);
+    const toTorso = _m4.copy(this.torso.matrix).invert(), fromTorso = this.torso.matrix;
+    const headRotInv = _q2.copy(this.head.quaternion).invert();
+    const pa = H.mesh.geometry.attributes.position, na = H.mesh.geometry.attributes.normal;
+    for (const c of H.list) {
+      const piv = _v5.copy(c.at).applyMatrix4(this.head.matrix);
+      if (restart || !c.live) {
+        c.tip.copy(piv).addScaledVector(down, c.len);
+        c.prev.copy(c.tip);
+        c.live = true;
+      } else {
+        const vel = _v6.copy(c.tip).sub(c.prev).multiplyScalar(0.9);
+        c.prev.copy(c.tip);
+        c.tip.add(vel).addScaledVector(down, 9.8 * dt * dt).sub(lift);
+      }
+      // keep the length, then keep it out of the sweater (a few passes)
+      for (let k = 0; k < 8; k++) {
+        c.tip.sub(piv).setLength(c.len).add(piv);
+        if (H.bounds) {
+          for (const f of [0.2, 0.4, 0.6, 0.8, 1]) {
+            const q = _v6.copy(c.tip).sub(piv).multiplyScalar(f).add(piv).applyMatrix4(toTorso);
+            // a point of the cord inside: point the cord through where that point was pushed to
+            if (pushOut(q, H.bounds)) c.tip.copy(q.applyMatrix4(fromTorso).sub(piv).setLength(c.len).add(piv));
+          }
+        }
+      }
+      // still through the sweater (pressed in from two sides at once, as when lying on the road):
+      // swing it step by step toward pointing straight away from the body until it is clear
+      if (H.bounds && cordInside(c, piv, toTorso, H.bounds)) {
+        const away = _v6.copy(piv).applyMatrix4(toTorso).setY(0).normalize().transformDirection(fromTorso);
+        const start = _v7.copy(c.tip).sub(piv).normalize();
+        for (let s = 0.1; s <= 1.001; s += 0.1) {
+          c.tip.copy(start).lerp(away, s).setLength(c.len).add(piv);
+          if (!cordInside(c, piv, toTorso, H.bounds)) break;
+        }
+        c.prev.copy(c.tip);
+      }
+      // turn the cord (it hangs down -Y from its pivot in the head's frame) toward its tip
+      const dir = _v6.copy(c.tip).sub(piv).normalize().applyQuaternion(headRotInv);
+      const q = _q3.setFromUnitVectors(_v7.set(0, -1, 0), dir);
+      for (let i = c.from; i < c.to; i++) {
+        _v7.set(H.rest[i * 3] - c.at.x, H.rest[i * 3 + 1] - c.at.y, H.rest[i * 3 + 2] - c.at.z).applyQuaternion(q).add(c.at);
+        pa.setXYZ(i, _v7.x, _v7.y, _v7.z);
+        _v7.set(H.restN[i * 3], H.restN[i * 3 + 1], H.restN[i * 3 + 2]).applyQuaternion(q);
+        na.setXYZ(i, _v7.x, _v7.y, _v7.z);
+      }
+    }
+    pa.needsUpdate = true;
+    na.needsUpdate = true;
   }
 
   spinWheels(dist) {
@@ -240,6 +400,14 @@ export class LookSkater {
       .addScaledVector(Lf, (-0.14 - 0.3 * wide) * ka)
       .addScaledVector(F, (0.06 + 0.04 * wide) * ka);
     hr.z -= swing;
+    // a look can reach its arms further out in the air (look.airArms; none by default, so the
+    // pose matches the game's skater exactly): up the spine, out to the side, forward, per hand
+    const aa = this.look.airArms;
+    if (aa && p.air > 0) {
+      const k = p.air * ka;
+      hl.addScaledVector(spine, aa.up[0] * k).addScaledVector(Lf, aa.out[0] * k).addScaledVector(F, aa.fwd[0] * k);
+      hr.addScaledVector(spine, aa.up[1] * k).addScaledVector(Lf, -aa.out[1] * k).addScaledVector(F, aa.fwd[1] * k);
+    }
     const elbowPole = j.tmp.copy(F).multiplyScalar(-1).addScaledVector(spine, -0.6);
     ik(shL, hl, elbowPole, this.A1, this.A2, j.elL, j.wrL);
     ik(shR, hr, elbowPole, this.A1, this.A2, j.elR, j.wrR);
@@ -260,6 +428,9 @@ export class LookSkater {
     // board
     this.boardPivot.rotation.set(p.pitch, p.yaw, p.roll, 'YZX');
     this.boardPivot.position.set(0, PIVOT_Y + p.lift * 0.08, 0);
+    this.fitShoe(this.footL);
+    this.fitShoe(this.footR);
+    if (this.hangers) this.swingHangers(p);
 
     this.lamp.intensity = p.lamp;
     this.lens.material.emissiveIntensity = p.lamp > 0.1 ? 3 : 0;

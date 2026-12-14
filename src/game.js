@@ -514,12 +514,15 @@ export class Game {
     }
   }
 
-  // What landing right now would pay for the tricks already finished in this air (for the HUD).
+  // What landing right now would pay (for the HUD).
   airPoints() {
     if (!this.air || this.onGround) return 0;
+    // tricks that would count if you landed now, including ones still finishing
     const list = this.air.tricks.slice();
+    if (this.trick && this.trick.t / this.trick.dur >= FLIP_OK) list.push(TRICKS[this.trick.type]);
+    if (this.flipping && this.flipping.t / this.flipping.dur >= BACK_OK) list.push(BACKFLIP);
     const halves = Math.round(this.spin / Math.PI);
-    if (halves !== 0) list.push(spinTrick(halves));
+    if (halves !== 0 && Math.abs(this.spin - halves * Math.PI) <= SPIN_OK) list.push(spinTrick(halves));
     return airPay(list, this.air.t).pts;
   }
 

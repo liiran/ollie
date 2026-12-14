@@ -14,12 +14,16 @@ test('real keys: W pushes, Space ollies, C switches to the close view, T skips t
   await sleep(300);
 
   await t.test('holding W speeds you up', async () => {
+    // Timed on the game's own clock: a slow headless frame (over 50 ms) runs less game time
+    // than real time, which made a 1.5 s wall-clock hold flaky. 2.5 s of W on flat road gains
+    // about 1.8 m/s; with no keys the speed stays within 0.4 m/s of where it was.
+    const t0 = await page.evaluate(() => window.__ollie.game.time);
     const v0 = (await info(page)).v;
     await page.keyboard.down('KeyW');
-    await sleep(1500);
+    await page.waitForFunction((t) => window.__ollie.game.time >= t + 2.5, { timeout: 15000, polling: 'raf' }, t0);
     await page.keyboard.up('KeyW');
     const v1 = (await info(page)).v;
-    assert.ok(v1 > v0 + 1, `speed went from ${v0.toFixed(2)} to ${v1.toFixed(2)} m/s in 1.5 s of W`);
+    assert.ok(v1 > v0 + 1, `speed went from ${v0.toFixed(2)} to ${v1.toFixed(2)} m/s in 2.5 s of W (game time)`);
   });
 
   await t.test('holding Space and letting go jumps', async () => {

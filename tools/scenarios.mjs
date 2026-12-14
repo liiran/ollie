@@ -255,3 +255,48 @@ export function tapPush(o, opts = {}) {
   }
   return { seconds, airs, pressesInAir, flipsStarted: flips, bails, bailedAt: where, endS: g.s };
 }
+
+// Let go of every key at `s0` and leave the game to play itself, the way a player who walks away
+// does. With `brake`, first hold S until you stand still, then let go (stopping somewhere and
+// walking off). Counts loops ridden (net, so rolling back counts against you) and finds the
+// longest stretch where you got less than 2 m further in 10 s.
+export function idleLoops(o, s0, opts = {}) {
+  const g = o.game;
+  const L = o.L;
+  const dt = opts.dt ?? 1 / 30;
+  const loops = opts.loops ?? 3;
+  const maxSeconds = opts.maxSeconds ?? 100 * loops;
+  o.gotoS(s0);
+  if (opts.brake) for (let k = 0; k < 8 * 120 && Math.abs(g.v) > 0.01; k++) o.sim(1 / 120, { down: true });
+  if (opts.v !== undefined) g.v = opts.v; // for example a slow roll backwards
+  if (opts.crouch) o.sim(opts.crouch, { space: true }); // Space held, then its key-up lost (no 'spaceUp')
+  if (opts.railSpeed !== undefined) {
+    // drop onto the rail nearest ahead at a crawl, as after a slow ollie onto it
+    const r = o.track.rails.find((x) => x.s1 > s0 + 1) ?? o.track.rails[0];
+    o.gotoS(r.s0 + 0.5);
+    g.u = r.u;
+    g.v = opts.railSpeed;
+    g.grounded = false;
+    g.h = o.track.groundAt(g.s, {}).h + r.h + 0.02;
+    g.vy = -0.3;
+    g.air = { t: 0.5, tricks: [], big: false };
+  }
+  const rescues0 = g.rescues ?? 0;
+  const letGoAt = g.s;
+  let dist = 0, last = g.s, t = 0;
+  const marks = [];
+  let worst = { metres: Infinity };
+  while (dist < loops * L && t < maxSeconds) {
+    o.sim(dt, {});
+    t += dt;
+    dist += ((((g.s - last) % L) + 1.5 * L) % L) - L / 2;
+    last = g.s;
+    marks.push(dist);
+    const back = Math.round(10 / dt);
+    if (marks.length > back) {
+      const metres = dist - marks[marks.length - 1 - back];
+      if (metres < worst.metres) worst = { metres: +metres.toFixed(2), s: +g.s.toFixed(1), v: +g.v.toFixed(4), lap: o.track.lapOf(g.s), t: +t.toFixed(1) };
+    }
+  }
+  return { s0, letGoAt: +letGoAt.toFixed(1), loops: +(dist / L).toFixed(2), seconds: +t.toFixed(1), worst10s: worst, rescues: (g.rescues ?? 0) - rescues0 };
+}

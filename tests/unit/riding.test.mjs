@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newRide, track, brief } from './game.mjs';
-import { rideLoop, findFlat, ollieOnFlat, tapPush } from '../../tools/scenarios.mjs';
+import { rideLoop, findFlat, ollieOnFlat, tapPush, idleLoops } from '../../tools/scenarios.mjs';
 
 const lap1 = track.laps[0];
 const flatAt = findFlat(newRide(), lap1.start, lap1.start + lap1.len - 20, 16);
@@ -74,7 +74,7 @@ test('[T1] if you roll to a stop on a ramp, pushing gets you going again', (t) =
   assert.equal(trapped.length, 0, `stuck for good after holding W 5 s at s = ${[...new Set(trapped.map((x) => x.stoppedAt))].join(', ')}`);
 });
 
-test('[A3] tapping W to push through lap 1 never starts a flip or makes you fall', { todo: 'triage A3 (finding P4): expected to fail until A3 is done' }, (t) => {
+test('[A3] tapping W to push through lap 1 never starts a flip or makes you fall', (t) => {
   // W is push on the ground and kickflip in the air. Rolling off ramps while tap-pushing
   // (no Space, so no ollie) must not turn a push into a kickflip.
   const r = tapPush(newRide(), { down: 0.25, up: 0.15, seconds: 16 });
@@ -82,4 +82,26 @@ test('[A3] tapping W to push through lap 1 never starts a flip or makes you fall
   assert.ok(r.airs > 0 && r.pressesInAir > 0, 'the ride should leave the ground off a ramp with W pressed in the air');
   assert.equal(r.flipsStarted, 0, 'a W tap to push started a kickflip in an air you did not ollie into');
   assert.equal(r.bails, 0, `fell at s = ${r.bailedAt.join(', ')}`);
+});
+
+test('[F1] idle play keeps going round for 3 loops, wherever you let go', (t) => {
+  // With no keys held the skater pushes itself along. Let go anywhere and it must ride 3 full
+  // loops, never getting less than 2 m further in 10 s, and without the game's last-ditch idle
+  // guard (game.rescues, if the game has one) having to step in. The ways in:
+  //   every metre round the loop, just letting go, and holding S to a stop first (stopping in
+  //   the rollers used to leave you standing for good); rolling back slowly; Space let go with
+  //   its key-up lost (the window lost focus); and dropping onto each rail at a crawl.
+  const starts = [];
+  for (let s0 = 0; s0 < track.L; s0 += 1) starts.push([s0, {}], [s0, { brake: true }]);
+  for (const s0 of [62, 131.5, 220.52, 236.5]) starts.push([s0, { v: -0.3 }]);
+  for (const s0 of [10, 49, 140, 200]) starts.push([s0, { crouch: 0.2 }]);
+  for (const r of track.rails) for (const railSpeed of [0.5, 1.5, 2.5]) starts.push([r.s0 - 2, { railSpeed }]);
+  const stuck = [];
+  for (const [s0, opts] of starts) {
+    const r = idleLoops(newRide(), s0, opts);
+    if (r.loops < 3 || r.worst10s.metres < 2 || r.rescues > 0) stuck.push({ how: opts, ...r });
+  }
+  t.diagnostic(`${starts.length} idle rides, ${stuck.length} stuck; first few: ${brief(stuck.slice(0, 4))}`);
+  const where = [...new Set(stuck.map((x) => `s ${x.worst10s.s} (lap ${x.worst10s.lap + 1}, v ${x.worst10s.v}${x.rescues ? `, rescued ${x.rescues}x` : ''})`))];
+  assert.equal(stuck.length, 0, `idle play stalled: ${where.slice(0, 8).join('; ')}`);
 });

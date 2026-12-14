@@ -97,6 +97,7 @@ function orientPlanet(dt) {
 let forceVis = true;
 function resetTo(s) {
   game.reset(s);
+  rig.air = 0;
   snap = true;
   forceVis = true;
 }
@@ -189,7 +190,7 @@ function updateVisuals(dt, t) {
   sky.update(camera, t);
   hud.setLap(LAP_NAMES[lapOf(game.s)]);
   const inAir = game.air ? game.air.tricks.reduce((a, x) => a + x.pts, 0) : 0;
-  hud.update(game.score, inAir, game.v);
+  hud.update(game.score, inAir, game.v, game.best);
 }
 
 // ---- loop: fixed physics steps, one render per frame

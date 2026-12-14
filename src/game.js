@@ -44,10 +44,17 @@ export class Game {
     this.up = new THREE.Vector3(0, 1, 0);
     this.fwd = new THREE.Vector3(0, 0, -1);
     this.score = 0;
+    this.best = 0;
     this.reset(START_S);
   }
 
+  // A fresh run from s: the score goes back to 0 (the best run so far is kept) and
+  // anything half done, a trick, a grind, a fall or air time, is dropped.
   reset(s) {
+    this.best = Math.max(this.best, this.score);
+    this.score = 0;
+    this.hud.reset();
+    this.fx.clear();
     this.s = wrapS(s);
     this.v = 5;
     this.u = 0;

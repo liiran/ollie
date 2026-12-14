@@ -29,7 +29,8 @@ body { font-family: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-se
 
 #score { position: absolute; top: 16px; right: 24px; text-align: right; }
 #points { font-weight: 900; font-size: 34px; font-variant-numeric: tabular-nums; }
-#best { font-weight: 700; font-size: 14px; color: #ffe07a; min-height: 18px; }
+#combo { font-weight: 700; font-size: 14px; color: #ffe07a; min-height: 18px; }
+#best { font-weight: 700; font-size: 13px; opacity: 0.8; }
 
 #popups { position: absolute; top: 24%; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .pop { text-align: center; animation: pop 1.7s cubic-bezier(.2,.9,.3,1.2) forwards; }

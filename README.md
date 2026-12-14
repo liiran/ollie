@@ -28,8 +28,8 @@ Then open http://localhost:5180/.
 | in the air: W / S / A / D | kickflip / heelflip / shove-it / tre flip |
 | in the air: Q / E | spin your body left / right |
 | in the air: F | backflip |
-| R | start again |
-| T | jump to just before the pipe |
+| R | start a new run from the beginning |
+| T | start a new run just before the pipe |
 | H | hide or show the help |
 | C | switch between the far planet view and the close view |
 | scroll wheel | zoom between the far and close views |
@@ -38,6 +38,10 @@ Then open http://localhost:5180/.
 Land on a rail to grind it. If you land before a trick has finished turning,
 you fall off, so start tricks early. Tricks done back to back without falling
 build a combo: three tricks in a row score more than three on their own.
+
+A new run (R or T) sets the score back to 0. The best score of your earlier
+runs stays under the score as "best", until you reload the page. For example,
+score 1,694, press R, and the score reads 0 with "best 1,694" under it.
 
 ## How it works
 

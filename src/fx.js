@@ -55,6 +55,10 @@ export class Fx {
     }
   }
 
+  clear() {
+    for (const p of this.pool) p.sp.visible = false;
+  }
+
   update(dt) {
     for (const p of this.pool) {
       if (!p.sp.visible) continue;

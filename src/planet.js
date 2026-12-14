@@ -114,12 +114,17 @@ function gridIndices(nI, nJ, flip) {
   return idx;
 }
 
+const LIP = 0.3; // length of the white stripe at the top of each kicker
+
 function samplesFor(a, b, step) {
   const out = [];
   const n = Math.max(1, Math.ceil((b - a) / step));
   for (let i = 0; i <= n; i++) out.push(a + ((b - a) * i) / n);
   for (const f of features) {
-    for (const bp of [f.s0, f.s0 + f.len - 0.004, f.s0 + f.len]) if (bp > a && bp < b) out.push(bp);
+    const bps = [f.s0, f.s0 + f.len - 0.004, f.s0 + f.len];
+    // a kicker's white lip stripe needs a sharp edge, so two rows right next to each other
+    if (f.type === 'kicker') bps.push(f.s0 + f.len - LIP - 0.004, f.s0 + f.len - LIP);
+    for (const bp of bps) if (bp > a && bp < b) out.push(bp);
   }
   out.sort((x, y) => x - y);
   return out.filter((v, i) => i === 0 || v - out[i - 1] > 1e-4);
@@ -139,7 +144,8 @@ export class Planet {
     this.mats = {
       terrain: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }),
       deco: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }),
-      road: new THREE.MeshStandardMaterial({ map: roadTex, vertexColors: true, roughness: 0.8 }),
+      // a touch darker than white, so the road stops being the brightest thing on screen
+      road: new THREE.MeshStandardMaterial({ map: roadTex, vertexColors: true, roughness: 0.8, color: '#e3ded5' }),
       metal: new THREE.MeshStandardMaterial({ color: '#cfd5dd', metalness: 0.8, roughness: 0.28 }),
       tubeIn: new THREE.MeshStandardMaterial({ map: tubeTex, vertexColors: true, roughness: 0.92 }),
       tubeOut: new THREE.MeshStandardMaterial({ map: tubeTex, color: '#c9c3b7', roughness: 0.95 }),
@@ -540,7 +546,7 @@ export class Planet {
     // enough columns across that the flat strips follow the planet's curve
     const us = [-HALF_W, -HALF_W, -HALF_W + 0.22, -1.6, -0.8, 0, 0.8, 1.6, HALF_W - 0.22, HALF_W, HALF_W];
     const NC = us.length;
-    const wall = C('#9d968b'), curb = C('#bab3a7'), top = C('#ffffff'), wood = C('#d6a468'), paint = C('#f07a3c');
+    const wall = C('#9d968b'), curb = C('#bab3a7'), top = C('#ffffff'), ramp = C('#8f6ad8'), paint = C('#f07a3c'), lip = C('#ffffff');
     const geos = [];
     const f = this.frame;
     for (const [a, b] of pieces) {
@@ -551,7 +557,9 @@ export class Planet {
         const gr = groundAt(s, this.ground);
         const feat = gr.feature;
         const topH = gr.h + 0.03;
-        const surf = feat ? (feat.big ? paint : (feat.type === 'rollers' ? top : wood)) : top;
+        // small ramps in violet, a colour nothing else on the planet uses, so they read as ramps from afar
+        let surf = feat ? (feat.big ? paint : (feat.type === 'rollers' ? top : ramp)) : top;
+        if (feat && feat.type === 'kicker' && s - feat.s0 > feat.len - LIP - 1e-3) surf = lip;
         for (let c = 0; c < NC; c++) {
           const isWall = c === 0 || c === NC - 1;
           const h = isWall ? -0.6 : topH;

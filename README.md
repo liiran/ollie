@@ -35,6 +35,10 @@ Then open http://localhost:5180/.
 | scroll wheel | zoom between the far and close views |
 | drag the mouse | look around (double-click to reset) |
 
+If you are too slow to get up a ramp and stop on it, you roll back down it.
+Pushing (W, or the automatic push when you are slow) always gets you up and
+over, even from a standstill at the foot of the ramp.
+
 Land on a rail to grind it. If you land before a trick has finished turning,
 you fall off, so start tricks early. Tricks done back to back without falling
 build a combo: three tricks in a row score more than three on their own.

@@ -7,7 +7,7 @@ import {
   R, HALF_W, TUBE_R, wrapS, groundAt, makeGround, railsNear, tube, frameAt, makeFrame,
   surfacePoint, curvatureAt, inTube, laps,
 } from './track.js';
-import { clamp, smoothstep } from './rng.js';
+import { clamp, smoothstep, lerp } from './rng.js';
 
 const G = 20;
 const TAU = Math.PI * 2;
@@ -32,6 +32,11 @@ const AY = new THREE.Vector3(0, 1, 0);
 const AZ = new THREE.Vector3(0, 0, 1);
 
 export const START_S = laps[0].start + laps[0].len * 0.1;
+
+// Take d off the size of v, stopping at 0 (friction and brakes work both ways).
+function slowDown(v, d) {
+  return v > 0 ? Math.max(0, v - d) : Math.min(0, v + d);
+}
 
 export class Game {
   constructor(hud, fx) {
@@ -111,18 +116,27 @@ export class Game {
       this.charge = 0;
     }
 
-    // ---- speed along the road
+    // ---- speed along the road. v < 0 means rolling backwards: too slow to get up a ramp,
+    // you stop on the slope and roll back down it.
     const gr = this.inTube ? ZERO : groundAt(this.s, this.g);
-    const wantPush = !inp.down && this.charge === 0 && (inp.up || this.v < (this.inTube ? 8 : 4.2));
+    const autoPush = this.v >= 0 && this.v < (this.inTube ? 8 : 4.2);
+    const wantPush = !inp.down && this.charge === 0 && (inp.up || autoPush);
     if (this.grounded && !this.grind) {
       if (this.pushPhase === 0 && wantPush && this.v < 12.8) this.pushPhase = 1e-4;
-      if (inp.down) this.v = Math.max(0, this.v - 7 * dt);
-      this.v -= (0.15 + 0.009 * this.v * this.v) * dt;
-      if (!this.inTube) this.v -= (G * 0.7 * gr.dh) / Math.sqrt(1 + gr.dh * gr.dh) * dt;
+      if (inp.down) this.v = slowDown(this.v, 7 * dt);
+      // rolled back off the slope with no keys held: drag a foot to stop, then push off again
+      else if (this.v < 0 && !inp.up && gr.dh <= 0.02) this.v = slowDown(this.v, 3 * dt);
+      this.v = slowDown(this.v, (0.15 + 0.009 * this.v * this.v) * dt);
+      if (!this.inTube) {
+        let pull = (G * 0.7 * gr.dh) / Math.sqrt(1 + gr.dh * gr.dh);
+        // pushing at a crawl still gets you up any ramp, so you can never get stuck at its foot
+        if (pull > 0 && this.pushPhase > 0) pull = Math.min(pull, lerp(1.2, pull, smoothstep(1.5, 3.5, this.v)));
+        this.v -= pull * dt;
+      }
     } else if (this.grind) {
-      this.v -= 0.4 * dt;
+      this.v = slowDown(this.v, 0.4 * dt);
     } else {
-      this.v -= 0.003 * this.v * this.v * dt;
+      this.v = slowDown(this.v, 0.003 * this.v * this.v * dt);
     }
     if (this.pushPhase > 0) {
       this.pushPhase += dt / 0.62;
@@ -131,7 +145,8 @@ export class Game {
     }
     this.turn += ((this.pushPhase > 0 ? 1 : 0) - this.turn) * (1 - Math.exp(-dt * 7));
     if (this.inTube && this.grounded) this.v += Math.max(0, 8.5 - this.v) * 1.2 * dt;
-    this.v = clamp(this.v, 0, 17);
+    this.v = clamp(this.v, -8, 17);
+    const sPrev = this.s;
     this.s = wrapS(this.s + this.v * dt);
 
     // ---- sideways
@@ -140,7 +155,7 @@ export class Game {
     else this.flatLateral(dt, steer);
 
     // ---- up and down
-    this.vertical(dt, steer);
+    this.vertical(dt, steer, sPrev);
     this.airUpdate(dt, inp, events);
 
     this.landT = Math.max(0, this.landT - dt * 4);
@@ -212,9 +227,16 @@ export class Game {
     if (this.grounded) this.h = groundAt(this.s, this.g).h;
   }
 
-  vertical(dt, steer) {
+  vertical(dt, steer, sPrev) {
     const gr = this.inTube ? ZERO : groundAt(this.s, this.g);
     if (this.grind) return this.grindUpdate(dt, steer, gr);
+    if (this.grounded && this.v < 0 && gr.h > this.h + 0.3) {
+      // rolling backwards into the tall end of a ramp: bump into it and stop
+      this.s = sPrev;
+      this.v = 0;
+      this.vy = 0;
+      return;
+    }
     if (this.grounded) {
       const pred = this.h + this.vy * dt - 0.5 * G * dt * dt;
       const groundVy = gr.dh * this.v;
@@ -291,7 +313,7 @@ export class Game {
       this.sparkT = 0;
       this.fx.sparks(this.pos, this.up, _a.copy(this.fwd).negate(), 2);
     }
-    if (this.s > r.s1 || this.offRail > 0.12) this.endGrind(true, away ? steer * 3 : 0);
+    if (this.s > r.s1 || this.s < r.s0 || this.offRail > 0.12) this.endGrind(true, away ? steer * 3 : 0);
   }
 
   endGrind(pop, side = 0) {

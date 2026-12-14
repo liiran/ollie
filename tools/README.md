@@ -96,6 +96,7 @@ http://localhost:5180.
 | `node tools/ride.mjs` | a loop holding W, a flat ollie and kickflip, a late kickflip, and real key presses |
 | `node tools/landing.mjs` | the pipe exit, big jump and landing, holding W and with no keys |
 | `node tools/perf.mjs` | wedge visibility and render timings in the far view and in the pipe |
+| `node tools/record.mjs <outDir>` | rides one loop with tricks and records it frame by frame as a seamless loop; with `FFMPEG` (and `GIFSICLE`) set, also an mp4 and the README's GIF. `outDir` must be outside the repo |
 
 `tools/scenarios.mjs` holds the rides themselves, shared by the tools and the checks.
 `tools/lib.mjs` starts Chrome, opens the game and collects errors.

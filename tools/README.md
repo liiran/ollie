@@ -52,9 +52,11 @@ another path.
 | a loop holding W | you get all the way round, lap 1, 2, 3 and back to 1, with no fall and never below 2 m/s |
 | an ollie on flat ground | letting go of Space leaves the ground and you land on your feet |
 | a flip trick started at take-off | W, S, A, D tricks land clean on flat ground and score |
-| a trick started too late | starting a kickflip 0.12 s before landing makes you fall, and scores nothing |
+| a trick right after an ollie | W, S, A, D (and F) tapped 0.05 to 0.2 s after take-off, from a tap ollie or a full crouch, land clean and pay more than the plain ollie |
+| a trick with 0.3 s of air left | a kickflip or tre pressed 0.3 s before touchdown still lands and scores |
+| a trick pressed just before landing | 0.12 s before touchdown the key is ignored: no fall, nothing extra paid |
 | [T1] stuck on a ramp | if you coast to a stop on a ramp, holding W gets you moving again |
-| [A3] tap-to-push | tapping W to push through lap 1 (no Space) never starts a flip and never makes you fall |
+| [A3] tap-to-push | tapping W to push through lap 1 (no Space) never makes you fall (since F2 it may start a kickflip off a ramp) |
 | [F1] idle play | let go anywhere (every metre, after braking to a stop, rolling back, a lost Space key-up, on a rail at a crawl) and the game rides itself 3 loops, never under 2 m in 10 s, with no help from its idle guard (`game.rescues` stays 0) |
 
 `npm run check` (tests/browser):

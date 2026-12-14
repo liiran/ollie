@@ -45,13 +45,44 @@ test('a flip trick started at take-off on flat ground lands clean and scores', a
   }
 });
 
-test('a trick started too late makes you fall and scores nothing', (t) => {
+test('a trick pressed right after an ollie lands clean and scores', async (t) => {
+  // The common case: ollie, then tap one trick key straight away. With a tap ollie (0.05 s
+  // crouch) and a full one (0.45 s), pressed 0.05, 0.1 and 0.2 s after take-off.
+  for (const charge of [0.05, 0.45]) {
+    const plain = ollieOnFlat(newRide(), flat(), { charge });
+    for (const [key, trick, ats] of [['W', 'kick', [0.05, 0.1, 0.2]], ['S', 'heel', [0.05, 0.1, 0.2]], ['A', 'shove', [0.05, 0.1, 0.2]], ['D', 'tre', [0.05, 0.1, 0.2]], ['F', 'flip', [0.05, 0.1]]]) {
+      await t.test(`${key} (${trick}) after a ${charge} s crouch`, (tt) => {
+        for (const trickAt of ats) {
+          const r = ollieOnFlat(newRide(), flat(), { charge, trick, trickAt });
+          tt.diagnostic(brief({ trickAt, ...r }));
+          assert.equal(r.bailed, false, `fell landing a ${trick} pressed ${trickAt} s after take-off`);
+          assert.ok(r.scoreGained > plain.scoreGained, `a ${trick} pressed ${trickAt} s after take-off paid ${r.scoreGained}, the plain ollie ${plain.scoreGained}`);
+        }
+      });
+    }
+  }
+});
+
+test('a trick pressed with 0.3 s of air left still lands and scores', (t) => {
   const plain = ollieOnFlat(newRide(), flat(), { charge: 0.2 });
-  const late = ollieOnFlat(newRide(), flat(), { charge: 0.2, trick: 'kick', trickAt: plain.airSeconds - 0.12 });
-  t.diagnostic(brief({ plainAir: plain.airSeconds, late }));
-  assert.ok(late.trickFiredAt !== null, 'the trick never started');
-  assert.equal(late.bailed, true, 'a kickflip started 0.12 s before landing should end in a fall');
-  assert.equal(late.scoreGained, 0, 'a fall should not score');
+  for (const trick of ['kick', 'tre']) {
+    const r = ollieOnFlat(newRide(), flat(), { charge: 0.2, trick, trickAt: plain.airSeconds - 0.3 });
+    t.diagnostic(brief({ plainAir: plain.airSeconds, trick, ...r }));
+    assert.equal(r.bailed, false, `fell landing a ${trick} pressed 0.3 s before touchdown`);
+    assert.ok(r.scoreGained > plain.scoreGained, `the ${trick} paid nothing on top of the ollie (${r.scoreGained} vs ${plain.scoreGained})`);
+  }
+});
+
+test('a trick pressed just before landing is ignored: no fall, and nothing paid for it', (t) => {
+  // Since F2 a key too late to finish is refused instead of making you fall.
+  const plain = ollieOnFlat(newRide(), flat(), { charge: 0.2 });
+  for (const trick of ['kick', 'tre']) {
+    const r = ollieOnFlat(newRide(), flat(), { charge: 0.2, trick, trickAt: plain.airSeconds - 0.12 });
+    t.diagnostic(brief({ plainAir: plain.airSeconds, trick, ...r }));
+    assert.ok(r.trickFiredAt !== null, 'the key was never pressed');
+    assert.equal(r.bailed, false, `a ${trick} pressed 0.12 s before landing made you fall`);
+    assert.equal(r.scoreGained, plain.scoreGained, `a refused ${trick} should pay nothing on top of the ollie`);
+  }
 });
 
 test('[T1] if you roll to a stop on a ramp, pushing gets you going again', (t) => {
@@ -74,13 +105,13 @@ test('[T1] if you roll to a stop on a ramp, pushing gets you going again', (t) =
   assert.equal(trapped.length, 0, `stuck for good after holding W 5 s at s = ${[...new Set(trapped.map((x) => x.stoppedAt))].join(', ')}`);
 });
 
-test('[A3] tapping W to push through lap 1 never starts a flip or makes you fall', (t) => {
+test('[A3] tapping W to push through lap 1 never makes you fall', (t) => {
   // W is push on the ground and kickflip in the air. Rolling off ramps while tap-pushing
-  // (no Space, so no ollie) must not turn a push into a kickflip.
+  // (no Space) may start a kickflip now that flips work in any air (F2), but it must never
+  // end in a fall.
   const r = tapPush(newRide(), { down: 0.25, up: 0.15, seconds: 16 });
   t.diagnostic(brief(r));
   assert.ok(r.airs > 0 && r.pressesInAir > 0, 'the ride should leave the ground off a ramp with W pressed in the air');
-  assert.equal(r.flipsStarted, 0, 'a W tap to push started a kickflip in an air you did not ollie into');
   assert.equal(r.bails, 0, `fell at s = ${r.bailedAt.join(', ')}`);
 });
 

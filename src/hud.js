@@ -199,7 +199,7 @@ export class Hud {
     el.popTimer = setTimeout(() => el.remove(), 1100);
   }
 
-  // The lap name beside the wordmark, with its own small drawing and colours (lapbadge.js, style.css).
+  // The lap's small drawing beside the wordmark (lapbadge.js, style.css); the name itself isn't shown.
   // A new lap swaps the look with a short themed transition. ?lapdemo cycles the three looks.
   setLap(name) {
     if (this.lapDemo === undefined) {
@@ -222,7 +222,8 @@ export class Hud {
     const theme = lapTheme(name);
     this.lap.dataset.lap = theme.key;
     this.lap.setAttribute('aria-label', name);
-    this.lap.innerHTML = `<span class="lapart" aria-hidden="true">${theme.art}</span><span class="lapname">${name}</span>`;
+    this.lap.title = name; // just the drawing on screen; the name is for hover and screen readers
+    this.lap.innerHTML = `<span class="lapart" aria-hidden="true">${theme.art}</span>`;
     if (first) return;
     this.lap.classList.remove('swap');
     void this.lap.offsetWidth;

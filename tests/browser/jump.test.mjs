@@ -19,7 +19,7 @@ test('the big jump after the pipe lands without a fall, scores, and ends on lap 
       assert.ok(r.landed.scoreGained > 0, 'the big jump scored nothing');
       assert.equal(r.landed.lap, 0, `landed on lap ${r.landed.lap + 1}, not lap 1`);
       assert.ok(r.farViewSecondsAfterLanding !== null, `the camera did not pull back to the far view (e ${r.eAtEnd?.toFixed(2)} after 6 s)`);
-      if (r.lapNameShown !== null) assert.equal(r.lapNameShown, r.lapNameExpected, 'the HUD shows the wrong lap name after landing');
+      if (r.lapNameShown !== null) assert.equal(r.lapNameShown, r.lapNameExpected, 'the HUD shows the wrong lap after landing');
     });
   }
 });

@@ -127,7 +127,7 @@ export function bigJump(o, held = { up: true }, opts = {}) {
   return {
     launched, peakHeight: peak, landed, bailedOnTheWay, maxEInPipe,
     farViewSecondsAfterLanding: farAfter, eAtEnd: o.rig ? o.rig.e : null,
-    lapAtEnd: o.track.lapOf(g.s), lapNameShown: lapEl ? lapEl.textContent.trim() : null,
+    lapAtEnd: o.track.lapOf(g.s), lapNameShown: lapEl ? lapEl.getAttribute('aria-label') : null,
     lapNameExpected: o.track.laps[0].name, scoreGained: g.score - score0,
   };
 }

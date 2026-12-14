@@ -1,0 +1,75 @@
+// Riding, jumping and tricks, run on the physics alone at the game's own 120 Hz step.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { newRide, track, brief } from './game.mjs';
+import { rideLoop, findFlat, ollieOnFlat } from '../../tools/scenarios.mjs';
+
+const lap1 = track.laps[0];
+const flatAt = findFlat(newRide(), lap1.start, lap1.start + lap1.len - 20, 16);
+
+// The start of a stretch of plain flat road on lap 1, long enough to push, crouch, jump and land.
+function flat() {
+  assert.ok(flatAt !== null, 'could not find 16 m of flat road on lap 1 to test on');
+  return flatAt;
+}
+
+test('a loop holding W gets all the way round with no fall and never stalls', (t) => {
+  const r = rideLoop(newRide(), { up: true });
+  t.diagnostic(brief(r));
+  assert.ok(r.loopSeconds !== null, `did not finish the loop in ${r.totalSeconds.toFixed(0)} s`);
+  assert.equal(r.bails, 0, 'fell off on a loop where you only hold W');
+  assert.equal(r.longestStall, 0, `stood still (under 0.5 m/s) for ${r.longestStall.toFixed(2)} s`);
+  assert.ok(r.minSpeed > 2, `speed dropped to ${r.minSpeed.toFixed(2)} m/s`);
+  assert.deepEqual(r.lapsInOrder, [0, 1, 2, 0], 'should ride lap 1, 2 and 3 in order, then come back to lap 1');
+  assert.ok(r.tubeSeconds > 1, 'should ride through the pipe on lap 3');
+});
+
+test('an ollie on flat ground leaves the ground and lands on its feet', (t) => {
+  const r = ollieOnFlat(newRide(), flat(), { charge: 0.35 });
+  t.diagnostic(brief({ flatAt, ...r }));
+  assert.ok(r.leftGround, 'letting go of space did not leave the ground');
+  assert.ok(r.peakHeight > 0.3, `only got ${r.peakHeight.toFixed(2)} m up`);
+  assert.ok(r.airSeconds > 0.3 && r.airSeconds < 1.5, `air time ${r.airSeconds.toFixed(2)} s`);
+  assert.equal(r.bailed, false, 'fell on landing a plain ollie');
+});
+
+test('a flip trick started at take-off on flat ground lands clean and scores', async (t) => {
+  for (const [key, trick] of [['W', 'kick'], ['S', 'heel'], ['A', 'shove'], ['D', 'tre']]) {
+    await t.test(`${key} (${trick})`, (tt) => {
+      const r = ollieOnFlat(newRide(), flat(), { charge: 0.45, trick, trickAt: 0 });
+      tt.diagnostic(brief(r));
+      assert.ok(r.trickFiredAt !== null, 'the trick never started');
+      assert.equal(r.bailed, false, 'fell on landing');
+      assert.ok(r.scoreGained > 0, 'landing the trick scored nothing');
+    });
+  }
+});
+
+test('a trick started too late makes you fall and scores nothing', (t) => {
+  const plain = ollieOnFlat(newRide(), flat(), { charge: 0.2 });
+  const late = ollieOnFlat(newRide(), flat(), { charge: 0.2, trick: 'kick', trickAt: plain.airSeconds - 0.12 });
+  t.diagnostic(brief({ plainAir: plain.airSeconds, late }));
+  assert.ok(late.trickFiredAt !== null, 'the trick never started');
+  assert.equal(late.bailed, true, 'a kickflip started 0.12 s before landing should end in a fall');
+  assert.equal(late.scoreGained, 0, 'a fall should not score');
+});
+
+test('[T1] if you roll to a stop on a ramp, pushing gets you going again', { todo: 'known bug T1: expected to fail until it is fixed' }, (t) => {
+  // Coast with no keys from a start every 10 m round the loop. Wherever you end up stopped,
+  // hold W for 5 s: you should move again, forwards or back down the ramp.
+  const trapped = [];
+  let stops = 0;
+  for (let s0 = 0; s0 < track.L; s0 += 10) {
+    const o = newRide();
+    o.gotoS(s0);
+    o.sim(20, {});
+    if (o.game.v > 0.05) continue;
+    stops++;
+    const at = o.game.s;
+    o.sim(5, { up: true });
+    const moved = Math.abs((((o.game.s - at) % track.L) + track.L * 1.5) % track.L - track.L / 2);
+    if (moved < 2) trapped.push({ from: +s0.toFixed(0), stoppedAt: +at.toFixed(1), groundHeight: +track.groundAt(at, {}).h.toFixed(2) });
+  }
+  t.diagnostic(`coasting stopped ${stops} of ${Math.ceil(track.L / 10)} rides; trapped: ${JSON.stringify(trapped)}`);
+  assert.equal(trapped.length, 0, `stuck for good after holding W 5 s at s = ${[...new Set(trapped.map((x) => x.stoppedAt))].join(', ')}`);
+});

@@ -1,0 +1,92 @@
+# Checks and tools
+
+Two sets of checks. Both test what the game does, not how the code is laid out.
+
+## Running them
+
+```
+npm install
+npm test            # fast checks in Node, no browser, about 1 second
+npm run dev         # in another terminal: start the game
+npm run check       # browser checks against http://localhost:5180, about 40 seconds
+```
+
+To check another running copy, give its address:
+
+```
+npm run check -- http://localhost:5181
+$env:BASE = 'http://localhost:5181'; npm run check      # PowerShell
+BASE=http://localhost:5181 npm run check                 # bash
+```
+
+To run one browser file: `npm run check -- tests/browser/jump.test.mjs`.
+
+`npm test` loads the game code straight from `src/`. To test another copy's code, point
+`OLLIE_SRC` at its `src` folder: `OLLIE_SRC=C:/path/to/ollie/src npm test`.
+
+The browser checks start headless Chrome (one per test file, one file at a time). Chrome is
+looked for at `C:/Program Files/Google/Chrome/Application/chrome.exe`; set `CHROME` to use
+another path.
+
+## Reading the results
+
+- `✔` passed, `✖` failed. The `ℹ` lines under a check are the numbers it measured, for example
+  `loopSeconds 48.1, bails 0, airs 11`.
+- A check marked `# TODO` is a known bug with its ID from the triage list or the test findings
+  (C1, C2, T1). It still runs and prints why it fails, but it does not fail the run. Once the
+  fix lands it shows `✔ ... # TODO`: then take the `todo` option off that check so it guards
+  against the bug coming back.
+- If you save a file while `npm run check` runs against the dev server, the page hot-reloads and
+  a check can fail with "Execution context was destroyed". Run it again.
+
+## What is checked
+
+`npm test` (tests/unit):
+
+| Check | What it means for the player |
+| --- | --- |
+| distance and angle convert back and forth | position along the road and position round the planet always agree |
+| s really is metres | a 0.5 m step along the road is 0.5 m on the planet, everywhere |
+| wrapping round the loop | s and s + L are the same place; no jump or kink where the loop closes |
+| laps start where lapOf says | the lap name changes exactly when the planet has turned once more |
+| a loop holding W | you get all the way round, lap 1, 2, 3 and back to 1, with no fall and never below 2 m/s |
+| an ollie on flat ground | letting go of Space leaves the ground and you land on your feet |
+| a flip trick started at take-off | W, S, A, D tricks land clean on flat ground and score |
+| a trick started too late | starting a kickflip 0.12 s before landing makes you fall, and scores nothing |
+| [T1] stuck on a ramp | if you coast to a stop on a ramp, holding W gets you moving again |
+
+`npm run check` (tests/browser):
+
+| Check | What it means for the player |
+| --- | --- |
+| default view, one loop | wedges within 0.28 of a turn ahead show the lap you are about to ride (and just behind, the one you rode); no wedge ever swaps where you can see it |
+| at every drag limit | the same near-zone rule holds with the camera dragged as far as the mouse can take it |
+| [C2] no swap seen at the drag limits | no visible swap even at the drag limits |
+| the big jump | holding W or not: close view in the pipe, more than 4 m of air, a clean landing that scores, back on lap 1, far view again, HUD says the lap 1 name |
+| restarting mid-trick | after a restart you stand on the ground; the old trick neither scores nor makes you fall |
+| [C1] restart gives score 0 | gotoS, goto, R and T all start a fresh run with score 0, and the HUD shows 0 |
+| real keys | W speeds you up, Space jumps, C switches the view, T puts you before the pipe |
+| no errors | no page errors, console errors or failed requests on load, while running, or over a loop |
+
+How "no swap is ever seen" is decided: each time a wedge swaps, the frame is drawn twice, once
+with the old version and once with the new one, and the two pictures are compared pixel by pixel.
+If any pixel changes by more than 3 colour levels, the swap was visible. This does not rely on
+the game's own `forcedVisible` counter, which uses a handful of probe points per wedge and can
+miss a swap at the edge of the screen. The drag limits are found by dragging the real mouse
+across the canvas, so the check follows any change to the limits.
+
+## Tools
+
+Each one takes an optional base URL (any argument starting with `http`), else `$BASE`, else
+http://localhost:5180.
+
+| Tool | What it does |
+| --- | --- |
+| `node tools/shoot.mjs <outDir> [names\|all]` | screenshots of named moments: orbit, push, ollie, chase, approach, mouth, tube1, tube2, tube3, exit, launch, flight, pullback. `outDir` must be outside the repo. `W` and `H` set the size |
+| `node tools/swapcheck.mjs` | one loop in the default view and at each drag limit; prints swaps seen, where on screen, and the game's own counters |
+| `node tools/ride.mjs` | a loop holding W, a flat ollie and kickflip, a late kickflip, and real key presses |
+| `node tools/landing.mjs` | the pipe exit, big jump and landing, holding W and with no keys |
+| `node tools/perf.mjs` | wedge visibility and render timings in the far view and in the pipe |
+
+`tools/scenarios.mjs` holds the rides themselves, shared by the tools and the checks.
+`tools/lib.mjs` starts Chrome, opens the game and collects errors.

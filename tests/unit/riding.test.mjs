@@ -177,3 +177,32 @@ test('[F1] idle play keeps going round for 3 loops, wherever you let go', (t) =>
   const where = [...new Set(stuck.map((x) => `s ${x.worst10s.s} (lap ${x.worst10s.lap + 1}, v ${x.worst10s.v}${x.rescues ? `, rescued ${x.rescues}x` : ''})`))];
   assert.equal(stuck.length, 0, `idle play stalled: ${where.slice(0, 8).join('; ')}`);
 });
+
+test('after landing a 180 you ride facing forward again within a second', (t) => {
+  // An ollie with a short Q tap lands backwards (a 180 that scores). Riding backwards should
+  // not last: within 1 s you are facing forward, and the 180 is still paid.
+  const at = flat();
+  const r = [];
+  for (const hold of [0.12, 0.3]) {
+    const o = newRide();
+    const g = o.game;
+    o.gotoS(at);
+    o.sim(0.6, { up: true });
+    o.sim(0.45, { space: true });
+    o.sim(1 / 120, {}, ['spaceUp']);
+    o.sim(0.05, {});
+    o.sim(hold, { spinL: true });
+    for (let k = 0; k < 360 && !g.grounded; k++) o.sim(1 / 120, {});
+    const landedBackwards = g.fakie;
+    const score = g.score;
+    o.sim(1, {});
+    r.push({ hold, landedBackwards, bailed: g.bailT > 0, backwardsAfter1s: g.fakie, score });
+  }
+  t.diagnostic(brief(r));
+  for (const x of r) {
+    assert.equal(x.bailed, false, `a Q tap of ${x.hold} s fell`);
+    assert.equal(x.landedBackwards, true, `a Q tap of ${x.hold} s should land a 180, backwards`);
+    assert.ok(x.score > 0, 'the 180 paid nothing');
+    assert.equal(x.backwardsAfter1s, false, 'still riding backwards 1 s after landing the 180');
+  }
+});

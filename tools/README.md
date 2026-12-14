@@ -55,6 +55,7 @@ another path.
 | a trick right after an ollie | W, S, A, D (and F) tapped 0.05 to 0.2 s after take-off, from a tap ollie or a full crouch, land clean and pay more than the plain ollie |
 | a trick with 0.3 s of air left | a kickflip or tre pressed 0.3 s before touchdown still lands and scores |
 | a trick pressed just before landing | 0.12 s before touchdown the key is ignored: no fall, nothing extra paid |
+| a 180 then facing forward | an ollie with a Q tap lands a 180 backwards and pays, and within 1 s you ride facing forward again |
 | [T1] stuck on a ramp | if you coast to a stop on a ramp, holding W gets you moving again |
 | [A3] tap-to-push | tapping W to push through lap 1 (no Space) never starts a kickflip off a ramp and never makes you fall |
 | [F2b] first trick | one trick key per jump, pressed at any moment (every 0.03 s, tap and full ollie, W S A D F), never makes you fall |

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import {
   R, HALF_W, TUBE_R, wrapS, groundAt, makeGround, railsNear, tube, frameAt, makeFrame,
-  surfacePoint, curvatureAt, inTube, laps,
+  surfacePoint, curvatureAt, inTube, laps, L,
 } from './track.js';
 import { clamp, smoothstep, lerp } from './rng.js';
 
@@ -67,6 +67,7 @@ export class Game {
     this.fwd = new THREE.Vector3(0, 0, -1);
     this.score = 0;
     this.best = 0;
+    this.rescues = 0; // times the idle guard had to push a stuck skater (should stay 0)
     this.reset(START_S);
   }
 
@@ -111,6 +112,8 @@ export class Game {
     this.time = 0;
     this.sparkT = 0;
     this.airHeight = 0;
+    this.idleT = 0;
+    this.idleS = this.s;
   }
 
   get onGround() {
@@ -134,12 +137,18 @@ export class Game {
     if (events.includes('spaceUp')) {
       if (this.onGround && this.charge >= 0) this.ollie();
       this.charge = 0;
+    } else if (!inp.space) {
+      // Space isn't down but its key-up never came (the window lost focus, say): drop the crouch,
+      // or a crouch would block the automatic push for good
+      this.charge = 0;
     }
+    this.idleWatch(dt, inp, events);
 
     // ---- speed along the road. v < 0 means rolling backwards: too slow to get up a ramp,
-    // you stop on the slope and roll back down it.
+    // you stop on the slope and roll back down it. Nearly stopped counts as stopped, so the
+    // automatic push always starts again (a hair below 0 at the foot of a ramp used to block it).
     const gr = this.inTube ? ZERO : groundAt(this.s, this.g);
-    const autoPush = this.v >= 0 && this.v < (this.inTube ? 8 : 4.2);
+    const autoPush = this.v > -0.4 && this.v < (this.inTube ? 8 : 4.2);
     const wantPush = !inp.down && this.charge === 0 && (inp.up || autoPush);
     if (this.grounded && !this.grind) {
       if (this.pushPhase === 0 && wantPush && this.v < 12.8) this.pushPhase = 1e-4;
@@ -183,6 +192,33 @@ export class Game {
     this.pitch = this.popT < 1 ? 0.45 * Math.sin(Math.PI * this.popT) : 0;
     const groundNow = this.inTube ? 0 : groundAt(this.s, this.g2).h;
     this.airHeight = Math.max(0, this.h - groundNow);
+  }
+
+  // Last-ditch guard for idle play: with no keys held, if the skater has got no further for 8 s
+  // (and isn't lying on the ground after a fall), give them a push. Nothing should ever need it;
+  // `rescues` counts how often it did, so the checks can make sure it stays 0.
+  idleWatch(dt, inp, events) {
+    const idle = !events.length && !inp.up && !inp.down && !inp.left && !inp.right && !inp.space && !inp.spinL && !inp.spinR;
+    if (!idle || this.bailT > 0 || !this.onGround) {
+      this.idleT = 0;
+      this.idleS = this.s;
+      return;
+    }
+    this.idleT += dt;
+    let d = this.s - this.idleS;
+    if (d > L / 2) d -= L;
+    if (d < -L / 2) d += L;
+    if (d > 0.5) {
+      // a new furthest point: rolling back down a ramp and pushing up it again is fine
+      this.idleT = 0;
+      this.idleS = this.s;
+    } else if (this.idleT > 8) {
+      this.rescues++;
+      if (this.grind) this.endGrind(true, this.grind.u < 0 ? 3 : -3);
+      this.v = Math.max(this.v, 3);
+      this.idleT = 0;
+      this.idleS = this.s;
+    }
   }
 
   flatLateral(dt, steer) {
@@ -339,7 +375,10 @@ export class Game {
       this.sparkT = 0;
       this.fx.sparks(this.pos, this.up, _a.copy(this.fwd).negate(), 2);
     }
-    if (this.s > r.s1 || this.s < r.s0 || this.offRail > 0.12) this.endGrind(true, away ? steer * 3 : 0);
+    // too slow to keep sliding: hop off to the road side, where the automatic push takes over
+    // (standing still on a rail used to stop idle play for good)
+    if (Math.abs(this.v) < 1.2) this.endGrind(true, r.u < 0 ? 3 : -3);
+    else if (this.s > r.s1 || this.s < r.s0 || this.offRail > 0.12) this.endGrind(true, away ? steer * 3 : 0);
   }
 
   endGrind(pop, side = 0) {

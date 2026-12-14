@@ -53,7 +53,8 @@ The first trick of each jump is the easy one:
   says, for example, "kickflip: too late"), so a late first trick never makes
   you fall.
 - A tap of Q or E turns you a clean 180 and stops there. Tap twice (or hold)
-  for a 360. If there isn't enough air left, you settle on the nearest half
+  for a 360. After a 180 you land riding backwards, and a moment later the
+  skater pivots back round to face forward (the 180 still counts). If there isn't enough air left, you settle on the nearest half
   turn instead. Holding Q or E all the way to the ground and landing sideways
   still makes you fall.
 - F (backflip) fits itself to the air too, as long as you press it early. Even

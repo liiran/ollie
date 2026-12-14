@@ -117,6 +117,9 @@ export class Game {
     this.spin = 0;
     this.spinVel = 0;
     this.fakie = false;
+    this.fakieT = 0;
+    this.stance = 0; // the body's turn for riding fakie (0 or a half turn), eased so it pivots
+    this.stanceVel = 0;
     this.flip = 0;
     this.flipping = null;
     this.trick = null;
@@ -218,6 +221,14 @@ export class Game {
     // ---- up and down
     this.vertical(dt, steer, sPrev);
     this.airUpdate(dt, inp, events);
+    // landed backwards (fakie, after a 180): pivot back round on the ground after a moment, so
+    // you never ride along facing the wrong way for long (the 180 still scores)
+    if (this.fakie && this.grounded && !this.grind) {
+      this.fakieT += dt;
+      if (this.fakieT > 0.45) this.fakie = false;
+    } else {
+      this.fakieT = 0;
+    }
 
     this.landT = Math.max(0, this.landT - dt * 4);
     this.popT = Math.min(1, this.popT + dt / 0.32);
@@ -507,6 +518,10 @@ export class Game {
     if (halves !== 0) {
       list.push(paid(spinTrick(halves), this.spinExtra));
       if (halves % 2 !== 0) this.fakie = !this.fakie;
+      // the spin's half turns move into the stance, so the body doesn't jump on landing
+      this.stance += halves * Math.PI;
+      const target = this.fakie ? Math.PI : 0;
+      this.stance = target + Math.atan2(Math.sin(this.stance - target), Math.cos(this.stance - target));
     }
     this.spin = 0;
     this.spinVel = 0;
@@ -616,6 +631,7 @@ export class Game {
     this.spinGoal = null;
     this.spinStarted = false;
     this.spinExtra = false;
+    this.fakie = false; // a fall always gets you up facing forward
     this.next = null;
     this.queued = null;
     this.air = null;
@@ -871,8 +887,11 @@ export class Game {
       if (this.tail.t > 0.1 || this.trick) this.tail = null;
     }
     this.spinOff *= Math.exp(-dt * 25);
+    // stance: a smooth pivot (a critically damped spring, about half a second) to regular or fakie
+    this.stanceVel += (60 * ((this.fakie ? Math.PI : 0) - this.stance) - 15.5 * this.stanceVel) * Math.min(dt, 0.05);
+    this.stance += this.stanceVel * Math.min(dt, 0.05);
     this.flipOff *= Math.exp(-dt * 25);
-    _qy.setFromAxisAngle(AY, this.spin + this.spinOff + (this.fakie ? Math.PI : 0));
+    _qy.setFromAxisAngle(AY, this.spin + this.spinOff + this.stance);
     _qx.setFromAxisAngle(AX, this.flip + this.flipOff);
     _qz.setFromAxisAngle(AZ, -this.lean - bailRoll);
     sk.spinner.quaternion.copy(_qy).multiply(_qx).multiply(_qz);

@@ -98,8 +98,11 @@ export class CameraRig {
     const s = game.s;
     // orbit, in world space. The slow sway repeats once a loop, so it has no jump where s wraps.
     // Sway plus drag may turn the view only so far (azRange).
+    // The drag is held to that range too, also as the sway moves, so it never winds on past where
+    // the view stops and dragging back always moves the view at once.
     this.sway = 0.2 * Math.sin(s * SWAY);
     const [azLo, azHi] = this.azRange(this.dragEl);
+    this.dragAz = clamp(this.dragAz, Math.max(-0.6, azLo - this.sway), Math.min(0.6, azHi - this.sway));
     const az = clamp(this.sway + this.dragAz, azLo, azHi);
     const el = 1.0 + 0.06 * Math.sin(s * SWAY + 1.0) + this.dragEl;
     const D = R * 3.3;

@@ -25,7 +25,7 @@ Then open http://localhost:5180/.
 | S or Down | brake |
 | A / D or Left / Right | carve left and right (in the pipe: climb the walls) |
 | hold Space, then let go | crouch, then ollie (jump) |
-| in the air: W / S / A / D | kickflip / heelflip / shove-it / tre flip |
+| after an ollie, in the air: W / S / A / D | kickflip / heelflip / shove-it / tre flip |
 | in the air: Q / E | spin your body left / right |
 | in the air: F | backflip |
 | R | start a new run from the beginning |
@@ -38,6 +38,11 @@ Then open http://localhost:5180/.
 If you are too slow to get up a ramp and stop on it, you roll back down it.
 Pushing (W, or the automatic push when you are slow) always gets you up and
 over, even from a standstill at the foot of the ramp.
+
+Flip tricks (W, S, A, D in the air) only work after an ollie, and only for a key
+you press once you are off the ground. So tapping W to push while you roll off
+a ramp just pushes; it never starts a kickflip. Spins (Q, E) and the backflip
+(F) work in any air.
 
 Land on a rail to grind it. If you land before a trick has finished turning,
 you fall off, so start tricks early. Tricks done back to back without falling

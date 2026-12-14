@@ -286,6 +286,9 @@ export class Game {
     this.popT = 0;
     this.charge = 0;
     this.takeoff(feature);
+    // flip tricks need an ollie, and a key pressed after it (so a W tap to push never flips)
+    this.air.ollie = true;
+    this.air.fresh = true;
   }
 
   tryRail(prevH) {
@@ -441,8 +444,10 @@ export class Game {
     }
     if (!this.air) this.air = { t: 0, tricks: [], big: false };
     this.air.t += dt;
+    const canFlip = this.air.ollie && !this.air.fresh;
+    this.air.fresh = false;
     for (const ev of events) {
-      if (TRICKS[ev] && !this.trick) this.trick = { type: ev, t: 0, dur: TRICKS[ev].dur };
+      if (TRICKS[ev] && canFlip && !this.trick) this.trick = { type: ev, t: 0, dur: TRICKS[ev].dur };
       if (ev === 'flip' && !this.flipping) this.flipping = { t: 0, dur: 0.95 };
     }
     if (this.trick) {

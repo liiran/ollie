@@ -94,10 +94,12 @@ export class Hud {
   //  - In the air after an ollie, nothing going yet: a key hint, for the first 5 ollies or until a trick is clean.
   //  - One chip per trick this air (at most 3, oldest drop off the left), with a ring filling as it goes; the chip goes
   //    green with a tick once that trick would land clean. Then what landing now pays.
-  //  - A trick key the game ignored (not enough air left to finish it): "too late" for a moment.
+  //  - A key waiting for the flip that is turning: a grey chip at the end (info.waiting = its name).
+  //  - A trick key the game ignored (not enough air left to finish it): a small grey line under the chips,
+  //    "heelflip: too late" (info.refusedName), for a moment.
   // When you land the strip clears and the score pop-up appears in the same place.
   // info = game.airInfo(), every frame from main.js (null hides it):
-  //   { charge 0..1, air, canFlip, chips: [{ name, p 0..1, ok }], pts, refused }
+  //   { charge 0..1, air, canFlip, chips: [{ name, p 0..1, ok }], pts, refused, refusedName?, waiting? }
   setAir(info) {
     if (info) this.airWired = true;
     const chips = info && info.air ? (info.chips || []).slice(-3) : [];
@@ -109,24 +111,32 @@ export class Hud {
     this.inOllieAir = ollieAir;
     if (playing && chips.some((c) => c.ok)) this.trickLanded = true;
     const refused = !!(info && info.air && info.refused);
+    // a refused key gets its own small grey line under the chips, naming the trick ("heelflip: too late"),
+    // so it never reads as if a green trick was late
+    const note = refused ? (info.refusedName ? `${String(info.refusedName).toLowerCase()}: too late` : 'too late') : '';
+    // a key heard but waiting for the flip that is turning: a grey chip at the end
+    const waiting = info && info.air && info.waiting ? String(info.waiting) : '';
 
     let kind = '';
-    if (chips.length) kind = 'chips';
+    if (chips.length || waiting) kind = 'chips';
     else if (refused) kind = 'refused';
     else if (ollieAir && this.ollies <= 5 && !this.trickLanded) kind = 'hint';
     else if (info && !info.air && info.charge >= 0.25) kind = 'charge';
 
     const key = kind === 'chips'
-      ? `chips|${chips.map((c) => `${c.name}:${c.ok ? 1 : 0}`).join('|')}|${info.pts > 0}|${refused}` : kind;
+      ? `chips|${chips.map((c) => `${c.name}:${c.ok ? 1 : 0}`).join('|')}|${info.pts > 0}|${waiting}|${note}`
+      : `${kind}|${note}`;
     if (key !== this.airKey) {
       this.airKey = key;
       this.airEl.classList.toggle('hidden', !kind);
+      const noteHtml = note ? `<span class="note">${note}</span>` : '';
       if (kind === 'chips') {
         this.airEl.innerHTML = chips.map((c) => `<span class="chip${c.ok ? ' ok' : ''}"><span class="ring"></span>${c.name}</span>`).join('')
+          + (waiting ? `<span class="chip wait"><span class="ring"></span>${waiting}</span>` : '')
           + (info.pts > 0 ? '<span class="pts"></span>' : '')
-          + (refused ? '<span class="hint">too late</span>' : '');
+          + noteHtml;
       } else if (kind === 'refused') {
-        this.airEl.innerHTML = '<span class="hint">too late</span>';
+        this.airEl.innerHTML = noteHtml;
       } else if (kind === 'hint') {
         this.airEl.innerHTML = '<span class="hint"><span><kbd>W</kbd><kbd>S</kbd><kbd>A</kbd><kbd>D</kbd>flip</span>'
           + '<span><kbd>Q</kbd><kbd>E</kbd>spin</span><span><kbd>F</kbd>backflip</span></span>';
@@ -138,7 +148,7 @@ export class Hud {
     }
     // the parts that change every frame: ring fills, points, charge
     if (kind === 'chips') {
-      const rings = this.airEl.querySelectorAll('.chip');
+      const rings = this.airEl.querySelectorAll('.chip:not(.wait)');
       chips.forEach((c, i) => rings[i].style.setProperty('--p', Math.max(0, Math.min(1, c.p ?? 1)).toFixed(3)));
       const pts = this.airEl.querySelector('.pts');
       if (pts) pts.textContent = `+${Math.round(info.pts).toLocaleString()}`;

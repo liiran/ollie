@@ -159,7 +159,7 @@ export function rideLoopWatchingSwaps(o, az = 0, el = 0, opts = {}) {
   const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
   const A = new Uint8Array(w * h * 4), B = new Uint8Array(w * h * 4);
   const show = (k, lap, on) => { P.chunks[lap][k].visible = on; };
-  let swaps = 0, visibleSwaps = 0;
+  let swaps = 0, visibleSwaps = 0, seenPixels = 0;
   const examples = [];
   const orig = P.updateVisibility;
   P.updateVisibility = function (s, camera, force) {
@@ -188,6 +188,7 @@ export function rideLoopWatchingSwaps(o, az = 0, el = 0, opts = {}) {
     }
     if (px > 0) {
       visibleSwaps += changed.length;
+      seenPixels += px;
       if (examples.length < 8) {
         examples.push({
           s: +s.toFixed(1), wedges: changed, fromLap: changed.map((k) => before[k] + 1), toLap: changed.map((k) => after[k] + 1),
@@ -225,7 +226,7 @@ export function rideLoopWatchingSwaps(o, az = 0, el = 0, opts = {}) {
     o.rig.dragAz = 0;
     o.rig.dragEl = 0;
   }
-  return { az, el, steps, loops: dist / o.L, swaps, visibleSwaps, examples, nearWrong, stats: { ...P.stats } };
+  return { az, el, steps, loops: dist / o.L, swaps, visibleSwaps, seenPixels, examples, nearWrong, stats: { ...P.stats } };
 }
 
 // Push by tapping W, the way most players do: W down for `down` s, up for `up` s, repeated.

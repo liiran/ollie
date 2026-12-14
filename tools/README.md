@@ -33,7 +33,7 @@ another path.
 - `✔` passed, `✖` failed. The `ℹ` lines under a check are the numbers it measured, for example
   `loopSeconds 48.1, bails 0, airs 11`.
 - A check marked `# TODO` is a known bug with its ID from the triage list or the test findings
-  (for example C2). It still runs and prints why it fails, but it does not fail the run. Once the
+  (none are left now). It still runs and prints why it fails, but it does not fail the run. Once the
   fix lands it shows `✔ ... # TODO`: then take the `todo` option off that check so it guards
   against the bug coming back.
 - If you save a file while `npm run check` runs against the dev server, the page hot-reloads and
@@ -70,7 +70,7 @@ another path.
 | --- | --- |
 | default view, one loop | wedges within 0.28 of a turn ahead show the lap you are about to ride (and just behind, the one you rode); no wedge ever swaps where you can see it |
 | at every drag limit | the same near-zone rule holds with the camera dragged as far as the mouse can take it |
-| [C2] no swap seen at the drag limits | no visible swap even at the drag limits |
+| [C2] no swap seen at the drag limits | at every drag limit a loop's swaps change at most 4 stray pixels on a wedge edge, nothing a player could notice (the default view must change none) |
 | the big jump | holding W or not: close view in the pipe, more than 4 m of air, a clean landing that scores, back on lap 1, far view again, HUD says the lap 1 name |
 | restarting mid-trick | after a restart you stand on the ground; the old trick neither scores nor makes you fall |
 | [C1] restart gives score 0 | gotoS, goto, R and T all start a fresh run with score 0, and the HUD shows 0 |

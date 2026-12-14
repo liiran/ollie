@@ -33,7 +33,7 @@ another path.
 - `✔` passed, `✖` failed. The `ℹ` lines under a check are the numbers it measured, for example
   `loopSeconds 48.1, bails 0, airs 11`.
 - A check marked `# TODO` is a known bug with its ID from the triage list or the test findings
-  (C1, C2, T1). It still runs and prints why it fails, but it does not fail the run. Once the
+  (for example C2). It still runs and prints why it fails, but it does not fail the run. Once the
   fix lands it shows `✔ ... # TODO`: then take the `todo` option off that check so it guards
   against the bug coming back.
 - If you save a file while `npm run check` runs against the dev server, the page hot-reloads and
@@ -54,6 +54,8 @@ another path.
 | a flip trick started at take-off | W, S, A, D tricks land clean on flat ground and score |
 | a trick started too late | starting a kickflip 0.12 s before landing makes you fall, and scores nothing |
 | [T1] stuck on a ramp | if you coast to a stop on a ramp, holding W gets you moving again |
+| [A3] tap-to-push | tapping W to push through lap 1 (no Space) never starts a flip and never makes you fall |
+| [F1] idle play | let go anywhere (every metre, after braking to a stop, rolling back, a lost Space key-up, on a rail at a crawl) and the game rides itself 3 loops, never under 2 m in 10 s, with no help from its idle guard (`game.rescues` stays 0) |
 
 `npm run check` (tests/browser):
 
@@ -65,7 +67,7 @@ another path.
 | the big jump | holding W or not: close view in the pipe, more than 4 m of air, a clean landing that scores, back on lap 1, far view again, HUD says the lap 1 name |
 | restarting mid-trick | after a restart you stand on the ground; the old trick neither scores nor makes you fall |
 | [C1] restart gives score 0 | gotoS, goto, R and T all start a fresh run with score 0, and the HUD shows 0 |
-| real keys | W speeds you up, Space jumps, C switches the view, T puts you before the pipe |
+| real keys | W speeds you up (2.5 s on the game's own clock, more than 1 m/s faster), Space jumps, C switches the view, T puts you before the pipe |
 | no errors | no page errors, console errors or failed requests on load, while running, or over a loop |
 
 How "no swap is ever seen" is decided: each time a wedge swaps, the frame is drawn twice, once

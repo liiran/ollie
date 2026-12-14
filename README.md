@@ -1,0 +1,67 @@
+# ollie
+
+A tiny skateboarding game on a tiny planet, made with three.js.
+
+You skate along a road that wraps round a small round world. The road is
+three times longer than the planet is round, so each time you come back round
+you are somewhere new: first a green meadow, then an autumn wood, then a long
+concrete pipe you can ride up the walls of. At the end of the pipe a big ramp
+throws you into a backflip, you land back at the start, and it loops forever.
+
+## Run it
+
+```
+npm install
+npm run dev
+```
+
+Then open http://localhost:5180/.
+
+## Controls
+
+| Key | What it does |
+| --- | --- |
+| W or Up | push (go faster) |
+| S or Down | brake |
+| A / D or Left / Right | carve left and right (in the pipe: climb the walls) |
+| hold Space, then let go | crouch, then ollie (jump) |
+| in the air: W / S / A / D | kickflip / heelflip / shove-it / tre flip |
+| in the air: Q / E | spin your body left / right |
+| in the air: F | backflip |
+| R | start again |
+| T | jump to just before the pipe |
+| H | hide or show the help |
+| C | switch between the far planet view and the close view |
+| scroll wheel | zoom between the far and close views |
+| drag the mouse | look around (double-click to reset) |
+
+Land on a rail to grind it. If you land before a trick has finished turning,
+you fall off, so start tricks early. Tricks done back to back without falling
+build a combo: three tricks in a row score more than three on their own.
+
+## How it works
+
+The skater never really moves. They stay at the top of the planet and the
+planet turns under them, like a treadmill.
+
+The road is one closed loop, three planet-widths long. The planet's surface is
+cut into 24 wedges, and each wedge has three versions, one for each lap. A
+wedge only swaps to its next version while it is round the far side of the
+planet, where the camera cannot see it. So the scenery in front of you is
+always the stretch of road you are about to ride, even though you are going
+round the same ball.
+
+The pipe is part of the same road. Inside it, steering and the bends push you
+up the curved wall, and the camera turns with you.
+
+Everything is drawn from simple shapes in code. There are no image or model
+files.
+
+## Files
+
+- `src/track.js`: the road's shape, the ramps and rails, and where the pipe is
+- `src/planet.js`: the ground, trees and props, and the wedge swapping
+- `src/game.js`: the skating physics, tricks, grinds and falls
+- `src/skater.js`: the skater and the board, posed by code
+- `src/cameraRig.js`: the far view, the close view and the blend between them
+- `src/main.js`: puts it all together, plus lights, fog and keyboard input

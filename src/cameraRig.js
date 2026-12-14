@@ -1,0 +1,121 @@
+// Two camera set-ups and a blend between them:
+//   orbit: far away and above, the whole little planet in view, rolling under the skater;
+//   chase: low behind the skater (inside the pipe it rides the pipe's axis and rolls along).
+// The blend is driven by where you are on the road (close up for the pipe, then a pull back
+// out to the planet after the big jump). Scroll to choose your own zoom elsewhere.
+import * as THREE from 'three';
+import { R, TUBE_R, frameAt, makeFrame, surfacePoint, groundAt, makeGround, tube, tubeDepth, wrapS, bigKicker } from './track.js';
+import { clamp, smoothstep, lerp } from './rng.js';
+
+export function autoOrbit(s) {
+  const toIn = wrapS(tube.s0 - s);
+  if (toIn < 26) return smoothstep(3, 26, toIn);
+  const sinceIn = wrapS(s - tube.s0);
+  const lip = bigKicker.s0 + bigKicker.len;
+  const closeLen = lip - tube.s0 + 2;
+  if (sinceIn < closeLen) return 0;
+  const since = sinceIn - closeLen;
+  if (since < 32) return smoothstep(0, 32, since);
+  return 1;
+}
+
+export class CameraRig {
+  constructor(camera, dom) {
+    this.camera = camera;
+    this.zoom = 1;
+    this.dragAz = 0;
+    this.dragEl = 0;
+    this.e = 1;
+    this.f = makeFrame();
+    this.f2 = makeFrame();
+    this.g = makeGround();
+    this.air = 0;
+    this.oPos = new THREE.Vector3();
+    this.oLook = new THREE.Vector3();
+    this.cPos = new THREE.Vector3();
+    this.cLook = new THREE.Vector3();
+    this.cUp = new THREE.Vector3();
+    this.tPos = new THREE.Vector3();
+    this.tLook = new THREE.Vector3();
+    this.tUp = new THREE.Vector3();
+    this.n = new THREE.Vector3();
+    this.look = new THREE.Vector3();
+    this.upv = new THREE.Vector3();
+
+    dom.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.zoom = clamp(this.zoom + e.deltaY * 0.0011, 0, 1);
+    }, { passive: false });
+    let drag = null;
+    dom.addEventListener('pointerdown', (e) => {
+      drag = { x: e.clientX, y: e.clientY };
+      dom.setPointerCapture(e.pointerId);
+    });
+    dom.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      this.dragAz = clamp(this.dragAz - (e.clientX - drag.x) * 0.004, -0.6, 0.6);
+      this.dragEl = clamp(this.dragEl + (e.clientY - drag.y) * 0.003, -0.3, 0.4);
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+    });
+    dom.addEventListener('pointerup', () => { drag = null; });
+    dom.addEventListener('dblclick', () => { this.dragAz = 0; this.dragEl = 0; });
+  }
+
+  update(dt, game, planetQ) {
+    const s = game.s;
+    // orbit, in world space
+    const az = 0.2 * Math.sin(s * 0.017) + this.dragAz;
+    const el = 1.0 + 0.06 * Math.sin(s * 0.011 + 1.0) + this.dragEl;
+    const D = R * 3.3;
+    this.oPos.set(D * Math.cos(el) * Math.sin(az), D * Math.sin(el), D * Math.cos(el) * Math.cos(az));
+    this.oLook.set(0, R * 0.3, 0);
+
+    // chase outside the pipe, in planet space
+    const f = this.f;
+    const back = 5.6;
+    frameAt(s - back, f);
+    const gh = groundAt(s - back, this.g).h;
+    this.air += (game.airHeight - this.air) * (1 - Math.exp(-dt * 3));
+    const uEff = game.inTube ? TUBE_R * Math.sin(game.theta) : game.u;
+    surfacePoint(f, uEff * 0.45, gh * 0.5 + 2.3 + this.air * 0.5, this.cPos);
+    const ft = frameAt(s, this.f2);
+    this.cLook.copy(game.pos).addScaledVector(game.up, 0.8).addScaledVector(ft.T, 2.4);
+    this.cUp.copy(this.cPos).normalize();
+
+    // chase inside the pipe: ride the pipe axis a little below centre, roll with the skater
+    const tb = 4.6;
+    const tau = tubeDepth(s - tb, 3);
+    if (tau > 0) {
+      frameAt(s - tb, f);
+      const ctr = this.tPos.copy(f.P).multiplyScalar(R + 0.03 + TUBE_R);
+      const th = game.theta * 0.5;
+      this.n.copy(f.P).multiplyScalar(-Math.cos(th)).addScaledVector(f.Rt, Math.sin(th));
+      ctr.addScaledVector(this.n, TUBE_R * 0.25);
+      this.tLook.copy(game.pos).addScaledVector(game.up, 0.7).addScaledVector(ft.T, 3.2);
+      const thu = game.theta * 0.7;
+      this.tUp.copy(f.P).multiplyScalar(Math.cos(thu)).addScaledVector(f.Rt, -Math.sin(thu));
+      this.cPos.lerp(this.tPos, tau);
+      this.cLook.lerp(this.tLook, tau);
+      this.cUp.lerp(this.tUp, tau).normalize();
+    }
+    this.cPos.applyQuaternion(planetQ);
+    this.cLook.applyQuaternion(planetQ);
+    this.cUp.applyQuaternion(planetQ);
+
+    let e = Math.min(autoOrbit(s), this.zoom);
+    e = e * e * (3 - 2 * e);
+    this.e = e;
+    const cam = this.camera;
+    cam.position.copy(this.cPos).lerp(this.oPos, e);
+    this.look.copy(this.cLook).lerp(this.oLook, e);
+    this.upv.copy(this.cUp).lerp(new THREE.Vector3(0, 1, 0), e).normalize();
+    cam.up.copy(this.upv);
+    cam.lookAt(this.look);
+    const fov = lerp(64, 36, e);
+    if (Math.abs(cam.fov - fov) > 0.01) {
+      cam.fov = fov;
+      cam.updateProjectionMatrix();
+    }
+  }
+}

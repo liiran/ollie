@@ -9,6 +9,12 @@ import { clamp, smoothstep, lerp } from './rng.js';
 
 const CHASE_BACK = 5.6; // the close camera sits this far back along the road
 const SWAY = TAU / L; // the far camera's slow sway: one cycle a loop
+// How far the far view may turn (sway + drag, radians) before it can see a scenery swap,
+// measured with tools/swapcheck.mjs at every drag: to the right 0.35, to the left 0.75, but only
+// 0.3 once the view is dragged down past -0.1. Looking from higher up (dragEl > 0) allows more.
+const AZ_RIGHT = 0.35;
+const AZ_LEFT = 0.75;
+const AZ_LEFT_LOW = 0.3;
 
 export function autoOrbit(s) {
   const toIn = wrapS(tube.s0 - s);
@@ -75,7 +81,14 @@ export class CameraRig {
   update(dt, game, planetQ) {
     const s = game.s;
     // orbit, in world space. The slow sway repeats once a loop, so it has no jump where s wraps.
-    const az = 0.2 * Math.sin(s * SWAY) + this.dragAz;
+    // Sway plus drag may turn the view only so far: turned further (most of all to the right, and
+    // looking up from low down) the far view sees round to the stretch of road just ahead before
+    // its scenery has changed over to the coming lap, and you would see it swap.
+    const lift = Math.max(0, this.dragEl);
+    const low = Math.min(0, this.dragEl + 0.1); // below 0 when the view is dragged down past -0.1
+    const azHi = AZ_RIGHT + 2 * lift + 0.5 * low;
+    const azLo = -lerp(AZ_LEFT_LOW, AZ_LEFT, smoothstep(-0.1, 0, this.dragEl)) - lift;
+    const az = clamp(0.2 * Math.sin(s * SWAY) + this.dragAz, azLo, azHi);
     const el = 1.0 + 0.06 * Math.sin(s * SWAY + 1.0) + this.dragEl;
     const D = R * 3.3;
     this.oPos.set(D * Math.cos(el) * Math.sin(az), D * Math.sin(el), D * Math.cos(el) * Math.cos(az));

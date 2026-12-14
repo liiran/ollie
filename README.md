@@ -106,6 +106,11 @@ files.
 - `src/track.js`: the road's shape, the ramps and rails, and where the pipe is
 - `src/planet.js`: the ground, trees and props, and the wedge swapping
 - `src/game.js`: the skating physics, tricks, grinds and falls
-- `src/skater.js`: the skater and the board, posed by code
+- `src/skater.js`: picks which character model rides in the game (now "Chunky")
+- `src/looks/`: the skater rig and the character models (`models/model1.js` to `model8.js`)
+- `src/ambient.js`: the clock for moving scenery: swaying plants, water, birds, pigeons, leaves
+- `skaters.html`: a page that shows all eight character models riding side by side, at
+  http://localhost:5180/skaters.html. `skaters-builds.html` and `skaters-outfits.html` show
+  earlier rounds (body shapes and outfits)
 - `src/cameraRig.js`: the far view, the close view and the blend between them
 - `src/main.js`: puts it all together, plus lights, fog and keyboard input

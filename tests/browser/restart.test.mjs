@@ -42,7 +42,7 @@ test('restarting in the middle of a trick drops it: you stand on the ground and 
   assert.equal(r.scoreChange, 0, 'the old trick scored after the restart');
 });
 
-test('[C1] restarting (gotoS, goto, R, T) gives a fresh run with score 0, and the HUD shows 0', { todo: 'triage C1: expected to fail on the baseline until C1 is done', timeout: 60000 }, async (t) => {
+test('[C1] restarting (gotoS, goto, R, T) gives a fresh run with score 0, and the HUD shows 0', { timeout: 60000 }, async (t) => {
   const page = game.page;
   const ways = {
     'gotoS(lap 1 start + 30)': () => page.evaluate(() => window.__ollie.gotoS(window.__ollie.track.laps[0].start + 30)),

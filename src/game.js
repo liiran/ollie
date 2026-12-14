@@ -33,6 +33,23 @@ const AZ = new THREE.Vector3(0, 0, 1);
 
 export const START_S = laps[0].start + laps[0].len * 0.1;
 
+// A body spin of `halves` half turns, scored like a trick.
+function spinTrick(halves) {
+  const n = Math.abs(halves);
+  return { name: `${n * 180}`, pts: n * 150 + (n >= 2 ? n * 50 : 0) };
+}
+
+// What an air pays. Tricks: their points times how many there were (at most ×3, so one long
+// air can't outweigh everything), plus a little for the air time. No tricks: an air of 0.45 s
+// or more pays for its air time alone, so rolling off a kicker counts.
+function airPay(list, t) {
+  if (list.length) {
+    const mult = Math.min(3, list.length);
+    return { pts: list.reduce((sum, x) => sum + x.pts, 0) * mult + Math.round(t * 40), mult };
+  }
+  return { pts: t >= 0.45 ? Math.round(t * 80) : 0, mult: 1 };
+}
+
 // Take d off the size of v, stopping at 0 (friction and brakes work both ways).
 function slowDown(v, d) {
   return v > 0 ? Math.max(0, v - d) : Math.min(0, v + d);
@@ -373,26 +390,31 @@ export class Game {
     this.flip = 0;
     const halves = Math.round(this.spin / Math.PI);
     if (halves !== 0) {
-      const n = Math.abs(halves);
-      list.push({ name: `${n * 180}`, pts: n * 150 + (n >= 2 ? n * 50 : 0) });
-      if (n % 2 === 1) this.fakie = !this.fakie;
+      list.push(spinTrick(halves));
+      if (halves % 2 !== 0) this.fakie = !this.fakie;
     }
     this.spin = 0;
     this.spinVel = 0;
     this.air = null;
     if (!a) return;
+    const { pts, mult } = airPay(list, a.t);
+    if (!pts) return;
+    this.addScore(pts);
     if (list.length) {
-      const base = list.reduce((t, x) => t + x.pts, 0);
-      const mult = list.length;
-      const pts = base * mult + Math.round(a.t * 40);
-      this.addScore(pts);
       const names = list.map((x) => x.name).join(' + ');
       this.hud.popup(names, `+${pts.toLocaleString()}${mult > 1 ? `  ×${mult}` : ''}`, a.big ? 'big' : '');
-    } else if (a.t > 0.85) {
-      const pts = Math.round(a.t * 60);
-      this.addScore(pts);
+    } else {
       this.hud.popup(a.big ? 'Big air' : 'Air', `+${pts}`);
     }
+  }
+
+  // What landing right now would pay for the tricks already finished in this air (for the HUD).
+  airPoints() {
+    if (!this.air || this.onGround) return 0;
+    const list = this.air.tricks.slice();
+    const halves = Math.round(this.spin / Math.PI);
+    if (halves !== 0) list.push(spinTrick(halves));
+    return airPay(list, this.air.t).pts;
   }
 
   doBail() {
@@ -448,7 +470,7 @@ export class Game {
     this.air.fresh = false;
     for (const ev of events) {
       if (TRICKS[ev] && canFlip && !this.trick) this.trick = { type: ev, t: 0, dur: TRICKS[ev].dur };
-      if (ev === 'flip' && !this.flipping) this.flipping = { t: 0, dur: 0.95 };
+      if (ev === 'flip' && !this.flipping) this.flipping = { t: 0, dur: 0.75 };
     }
     if (this.trick) {
       this.trick.t += dt;

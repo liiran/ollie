@@ -46,7 +46,10 @@ a ramp just pushes; it never starts a kickflip. Spins (Q, E) and the backflip
 
 Land on a rail to grind it. If you land before a trick has finished turning,
 you fall off, so start tricks early. Tricks done back to back without falling
-build a combo: three tricks in a row score more than three on their own.
+build a combo: their points are multiplied by how many there were, up to ×3.
+Any air of about half a second or more scores a little on its own, so rolling
+off a kicker counts. The "+N in the air" line under the score shows what you
+will be paid if you land now.
 
 A new run (R or T) sets the score back to 0, and from then on your best score
 so far shows under it as "best", until you reload the page. For example, score

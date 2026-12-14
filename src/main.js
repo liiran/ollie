@@ -192,8 +192,7 @@ function updateVisuals(dt, t) {
   fx.update(dt);
   sky.update(camera, t);
   hud.setLap(LAP_NAMES[lapOf(game.s)]);
-  const inAir = game.air ? game.air.tricks.reduce((a, x) => a + x.pts, 0) : 0;
-  hud.update(game.score, inAir, Math.abs(game.v), game.best);
+  hud.update(game.score, game.airPoints(), Math.abs(game.v), game.best);
 }
 
 // ---- loop: fixed physics steps, one render per frame
